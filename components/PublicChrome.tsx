@@ -20,8 +20,10 @@ export default function PublicChrome({
   const isAdmin =
     pathname === "/admin" ||
     pathname.startsWith("/admin/");
+  const isAuth = pathname === "/login" || pathname.startsWith("/login/");
+  const isSchool = pathname.startsWith("/iglesias/");
 
-  if (isAdmin) {
+  if (isAdmin || isAuth || isSchool) {
     return <>{children}</>;
   }
 

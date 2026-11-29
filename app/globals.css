@@ -25,6 +25,227 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+.auth-screen {
+  --auth-bg: #f2f2f7;
+  --auth-surface: #fff;
+  --auth-field: #f2f2f7;
+  --auth-text: #1c1c1e;
+  --auth-muted: #636366;
+  --auth-border: #dedee3;
+  --auth-accent: #0066cc;
+  --auth-accent-soft: rgb(0 102 204 / 12%);
+  --auth-danger: #b42318;
+  min-height: 100svh;
+  background: var(--auth-bg);
+  color: var(--auth-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  color-scheme: light dark;
+}
+
+.auth-layout {
+  /* Apple-style large title with a compact, centered interaction area. */
+  display: flex;
+  width: min(100%, 30rem);
+  min-height: 100svh;
+  flex-direction: column;
+  justify-content: center;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 4vh, 3rem) 1.25rem;
+}
+
+.auth-header {
+  display: flex;
+  min-height: 30svh;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 1rem 0 1.75rem;
+}
+
+.auth-panel {
+  /* A quiet system surface instead of a conspicuous glass card. */
+  border: 1px solid var(--auth-border);
+  border-radius: 1.75rem;
+  background: var(--auth-surface);
+  box-shadow: 0 12px 32px -28px rgb(28 28 30 / 32%);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.auth-label {
+  display: block;
+  margin-bottom: 0.5rem;
+  padding-inline: 0.125rem;
+  color: var(--auth-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.auth-input {
+  width: 100%;
+  min-height: 3.5rem;
+  border: 1px solid var(--auth-border);
+  border-radius: 0.875rem;
+  background: var(--auth-field);
+  padding: 0.75rem 1rem;
+  color: var(--auth-text);
+  font-size: 1rem;
+  outline: none;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.auth-input.pl-12 {
+  padding-left: 3rem;
+}
+
+.auth-input.pr-12 {
+  padding-right: 3rem;
+}
+
+.auth-input.pr-14 {
+  padding-right: 3.5rem;
+}
+
+.auth-input::placeholder {
+  color: var(--auth-muted);
+  opacity: 0.78;
+}
+
+.auth-input:focus-visible {
+  border-color: var(--auth-accent);
+  box-shadow: 0 0 0 4px var(--auth-accent-soft);
+}
+
+.auth-input.border-red-600 {
+  border-color: #b42318;
+}
+
+.auth-input.border-emerald-600 {
+  border-color: #047857;
+}
+
+.auth-input.border-red-600:focus-visible {
+  border-color: #b42318;
+  box-shadow: 0 0 0 4px rgb(180 35 24 / 12%);
+}
+
+.auth-button {
+  display: flex;
+  min-height: 3.5rem;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  border: 0;
+  border-radius: 0.875rem;
+  background: var(--auth-accent);
+  padding: 0.875rem 1.5rem;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  text-align: center;
+  transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.auth-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -12px var(--auth-accent);
+}
+
+.auth-button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.auth-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.auth-button:focus-visible,
+.auth-link:focus-visible,
+.auth-password-toggle:focus-visible,
+.auth-back:focus-visible {
+  outline: 3px solid var(--auth-accent);
+  outline-offset: 3px;
+}
+
+.auth-link,
+.auth-back {
+  border-radius: 0.5rem;
+  color: var(--auth-accent);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.auth-link:hover,
+.auth-back:hover {
+  text-decoration: underline;
+}
+
+.auth-password-toggle {
+  display: grid;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  place-items: center;
+  border-radius: 9999px;
+  color: var(--auth-muted);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.auth-password-toggle:hover {
+  background: var(--auth-accent-soft);
+  color: var(--auth-text);
+}
+
+.auth-error {
+  border: 1px solid rgb(163 33 24 / 22%);
+  border-radius: 1rem;
+  background: rgb(163 33 24 / 7%);
+  padding: 0.75rem 1rem;
+  color: var(--auth-danger);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  .auth-screen {
+    --auth-bg: #000;
+    --auth-surface: #1c1c1e;
+    --auth-field: #2c2c2e;
+    --auth-text: #f5f5f7;
+    --auth-muted: #aeaeb2;
+    --auth-border: #38383a;
+    --auth-accent: #0a84ff;
+    --auth-accent-soft: rgb(10 132 255 / 16%);
+    --auth-danger: #ffb4ab;
+    color-scheme: dark;
+  }
+
+  .auth-panel {
+    box-shadow: 0 12px 32px -28px rgb(0 0 0 / 70%);
+  }
+
+  .auth-button {
+    color: #001a33;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .auth-panel {
+    background: var(--auth-bg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-screen *,
+  .auth-screen *::before,
+  .auth-screen *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Animación del carrusel de reseñas */
 
 @keyframes fadeIn {

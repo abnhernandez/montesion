@@ -21,8 +21,8 @@ export default async function AdminLoginPage() {
   }
 
   return (
-    <section className="flex min-h-[75svh] items-center justify-center bg-black px-6 py-20">
+    <main className="auth-screen">
       <AdminLogin redirectTo="/admin" />
-    </section>
+    </main>
   );
 }

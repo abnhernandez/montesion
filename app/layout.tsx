@@ -1,4 +1,5 @@
 
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import "./globals.css";
 
@@ -20,12 +21,14 @@ export default function RootLayout({
   return (
     <html lang="es">
       <body className="bg-black text-white antialiased">
-        <PublicChrome
-          navbar={<Navbar />}
-          footer={<Footer />}
-        >
-          {children}
-        </PublicChrome>
+        <Suspense fallback={children}>
+          <PublicChrome
+            navbar={<Navbar />}
+            footer={<Footer />}
+          >
+            {children}
+          </PublicChrome>
+        </Suspense>
       </body>
     </html>
   );
