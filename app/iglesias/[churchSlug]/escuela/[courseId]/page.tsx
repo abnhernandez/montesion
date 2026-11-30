@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Layers3 } from "lucide-react";
+import EnrollButton from "@/components/EnrollButton";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -47,6 +48,20 @@ export default async function CourseDetailPage({ params }: Props) {
   if (courseError || !course) {
     notFound();
   }
+
+  const { data: enrollment, error: enrollmentError } = await supabase
+    .from("course_enrollments")
+    .select("id, status")
+    .eq("course_id", course.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (enrollmentError) {
+    throw new Error("No se pudo verificar la inscripción.");
+  }
+
+  const isEnrolled =
+    enrollment?.status === "active" || enrollment?.status === "completed";
 
   const { data: modules, error: modulesError } = await supabase
     .from("course_modules")
@@ -103,6 +118,7 @@ export default async function CourseDetailPage({ params }: Props) {
           </div>
         </section>
 
+        {isEnrolled ? (
         <section className="mt-11 sm:mt-14">
           <div className="mb-6">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Ruta de estudio</p>
@@ -154,6 +170,39 @@ export default async function CourseDetailPage({ params }: Props) {
             Cada módulo reúne lecciones para ayudarte a llevar el aprendizaje a tu vida diaria.
           </div>
         </section>
+        ) : (
+          <section
+            aria-labelledby="enrollment-title"
+            className="mt-8 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950 sm:p-8"
+          >
+            <div className="mx-auto max-w-xl text-center">
+              <span className="mx-auto grid size-12 place-items-center rounded-full border border-zinc-200 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                <BookOpen size={21} strokeWidth={1.7} aria-hidden="true" />
+              </span>
+              <p className="mt-5 text-xs font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
+                Acceso al curso
+              </p>
+              <h2
+                id="enrollment-title"
+                className="mt-2 font-serif text-2xl font-medium tracking-tight text-black dark:text-white"
+              >
+                Continúa tu formación
+              </h2>
+              <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+                Inscríbete para acceder al contenido y avanzar por los módulos de este curso.
+              </p>
+              <div className="mt-6 flex flex-col items-center gap-2 [&_button]:!bg-zinc-800 [&_button]:!text-white [&_button:hover]:!bg-zinc-700 [&_button:focus-visible]:!outline-zinc-500 dark:[&_button]:!bg-zinc-200 dark:[&_button]:!text-zinc-900 dark:[&_button:hover]:!bg-white dark:[&_button:focus-visible]:!outline-zinc-400">
+                <EnrollButton courseId={course.id} churchSlug={church.slug} />
+                <Link
+                  href={`/iglesias/${church.slug}/escuela`}
+                  className="inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-medium text-zinc-600 transition hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 dark:text-zinc-400 dark:hover:text-white dark:focus-visible:outline-amber-400"
+                >
+                  Volver a la escuela bíblica
+                </Link>
+              </div>
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );
