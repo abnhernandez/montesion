@@ -20,10 +20,11 @@ import {
   ImageIcon,
 } from "lucide-react";
 
-import type { EventoAdmin } from "@/app/admin/eventos/page";
+import type { EventoAdmin, OradorAdmin } from "@/app/admin/eventos/page";
 
 type Props = {
   eventos: EventoAdmin[];
+  oradores: OradorAdmin[];
   error: string | null;
 };
 
@@ -119,6 +120,7 @@ function estadoConfig(estado: string) {
 
 export default function EventosDashboard({
   eventos,
+  oradores,
   error,
 }: Props) {
   const [busqueda, setBusqueda] = useState("");
@@ -505,6 +507,7 @@ export default function EventosDashboard({
     <NuevoEventoModal
       open={nuevoEventoOpen}
       onClose={() => setNuevoEventoOpen(false)}
+      oradores={oradores.filter((orador) => !orador.evento_id)}
     />
     {eventoSeleccionado && (
       <EditarEventoModal
@@ -512,6 +515,10 @@ export default function EventosDashboard({
           setEventoSeleccionado(null);
         }}
         evento={eventoSeleccionado}
+        oradores={oradores.filter(
+          (orador) =>
+            !orador.evento_id || orador.evento_id === eventoSeleccionado.id
+        )}
       />
     )}
     </>

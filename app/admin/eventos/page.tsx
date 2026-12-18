@@ -25,6 +25,15 @@ export type EventoAdmin = {
   imagen_url: string | null;
   estado: string;
   created_at: string | null;
+  oradorIds: string[];
+};
+
+export type OradorAdmin = {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  activo: boolean;
+  evento_id: string | null;
 };
 
 export default async function AdminEventosPage() {
@@ -57,6 +66,34 @@ export default async function AdminEventosPage() {
     })
     .limit(200);
 
+  const { data: oradoresData, error: oradoresError } = await db
+    .from("oradores_invitados")
+    .select("id, nombre, descripcion, activo, evento_id")
+    .eq("activo", true)
+    .order("orden", { ascending: true })
+    .order("nombre", { ascending: true });
+
+  if (oradoresError) {
+    console.error(
+      "[ADMIN EVENTOS] Error consultando oradores:",
+      oradoresError.message
+    );
+  }
+
+  const oradores = (oradoresData ?? []) as OradorAdmin[];
+  const oradoresPorEvento = new Map<string, string[]>();
+  for (const orador of oradores) {
+    if (!orador.evento_id) continue;
+    const ids = oradoresPorEvento.get(orador.evento_id) ?? [];
+    ids.push(orador.id);
+    oradoresPorEvento.set(orador.evento_id, ids);
+  }
+
+  const eventos = (data ?? []).map((evento) => ({
+    ...evento,
+    oradorIds: oradoresPorEvento.get(evento.id) ?? [],
+  })) as EventoAdmin[];
+
   if (error) {
     console.error(
       "[ADMIN EVENTOS] Error consultando Supabase:",
@@ -66,7 +103,8 @@ export default async function AdminEventosPage() {
 
   return (
     <EventosDashboard
-      eventos={(data ?? []) as EventoAdmin[]}
+      eventos={eventos}
+      oradores={oradores}
       error={
         error
           ? "No se pudieron cargar los eventos desde Supabase. Verifica la conexión y los permisos."

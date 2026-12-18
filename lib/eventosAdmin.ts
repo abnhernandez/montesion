@@ -62,6 +62,38 @@ function leer(formData: FormData, key: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function leerOradores(formData: FormData): string[] {
+  return Array.from(
+    new Set(
+      formData
+        .getAll("oradores")
+        .filter((value): value is string => typeof value === "string")
+        .filter((value) => UUID.test(value))
+    )
+  );
+}
+
+function leerNuevosOradores(formData: FormData): Array<{ nombre: string; descripcion: string }> {
+  const texto = leer(formData, "nuevos_oradores");
+
+  return texto
+    .split(/\r?\n/)
+    .map((linea) => {
+      const [nombreRaw, ...descripcionPartes] = linea.split("|");
+      const nombre = nombreRaw.trim();
+      const descripcion = descripcionPartes.join("|").trim();
+
+      if (!nombre) return null;
+      if (nombre.length > 180 || descripcion.length > 10000) return null;
+      return { nombre, descripcion };
+    })
+    .filter(
+      (orador): orador is { nombre: string; descripcion: string } =>
+        orador !== null
+    )
+    .slice(0, 20);
+}
+
 export async function crearEvento(
   _prevState: EventoActionState,
   formData: FormData
@@ -172,7 +204,7 @@ export async function crearEvento(
 
   const db = createAdminDb();
 
-  const { error } = await db
+  const { data: eventoCreado, error } = await db
     .from("eventos")
     .insert({
       titulo,
@@ -182,7 +214,9 @@ export async function crearEvento(
       fecha_fin: finISO,
       imagen_url: imagenUrl || null,
       estado,
-    });
+    })
+    .select("id")
+    .single();
 
   if (error) {
     console.error(
@@ -194,6 +228,65 @@ export async function crearEvento(
       success: false,
       error: "No se pudo guardar el evento en Supabase.",
     };
+  }
+
+  const oradorIds = leerOradores(formData);
+  const nuevosOradores = leerNuevosOradores(formData);
+
+  if (nuevosOradores.length > 0) {
+    const { error: crearOradoresError } = await db
+      .from("oradores_invitados")
+      .insert(
+        nuevosOradores.map((orador, index) => ({
+          nombre: orador.nombre,
+          descripcion: orador.descripcion,
+          activo: true,
+          orden: index,
+          evento_id: eventoCreado.id,
+        }))
+      );
+
+    if (crearOradoresError) {
+      console.error(
+        "[ADMIN EVENTOS] Error creando oradores:",
+        crearOradoresError.message
+      );
+      return fail("No se pudieron crear los oradores invitados.");
+    }
+  }
+
+  if (oradorIds.length > 0) {
+    const { data: oradoresValidos, error: oradoresError } = await db
+      .from("oradores_invitados")
+      .select("id")
+      .eq("activo", true)
+      .is("evento_id", null)
+      .in("id", oradorIds);
+
+    if (oradoresError) {
+      console.error(
+        "[ADMIN EVENTOS] Error validando oradores:",
+        oradoresError.message
+      );
+      return fail("No se pudieron validar los oradores invitados.");
+    }
+
+    if ((oradoresValidos ?? []).length !== oradorIds.length) {
+      return fail("Uno o más oradores ya están asignados a otro evento.");
+    }
+
+    const { error: asignarError } = await db
+      .from("oradores_invitados")
+      .update({ evento_id: eventoCreado.id })
+      .in("id", oradorIds);
+
+    if (asignarError) {
+      console.error(
+        "[ADMIN EVENTOS] Error asignando oradores:",
+        asignarError.message
+      );
+      return fail("No se pudieron asignar los oradores al evento.");
+    }
   }
 
   revalidatePath("/admin/eventos");
@@ -273,6 +366,100 @@ export async function editarEvento(
     return fail(
       "No se pudo actualizar el evento. Verifica que todavía exista."
     );
+  }
+
+  const oradorIds = leerOradores(formData);
+  const nuevosOradores = leerNuevosOradores(formData);
+
+  if (nuevosOradores.length > 0) {
+    const { error: crearOradoresError } = await db
+      .from("oradores_invitados")
+      .insert(
+        nuevosOradores.map((orador, index) => ({
+          nombre: orador.nombre,
+          descripcion: orador.descripcion,
+          activo: true,
+          orden: index,
+          evento_id: id,
+        }))
+      );
+
+    if (crearOradoresError) {
+      console.error(
+        "[ADMIN EVENTOS] Error creando oradores:",
+        crearOradoresError.message
+      );
+      return fail("No se pudieron crear los oradores invitados.");
+    }
+  }
+
+  const { data: oradoresValidos, error: oradoresError } = oradorIds.length > 0
+    ? await db
+        .from("oradores_invitados")
+        .select("id")
+        .eq("activo", true)
+        .or(`evento_id.is.null,evento_id.eq.${id}`)
+        .in("id", oradorIds)
+    : { data: [], error: null };
+
+  if (oradoresError) {
+    console.error(
+      "[ADMIN EVENTOS] Error validando oradores:",
+      oradoresError.message
+    );
+    return fail("No se pudieron validar los oradores invitados.");
+  }
+
+  if ((oradoresValidos ?? []).length !== oradorIds.length) {
+    return fail("Uno o más oradores ya están asignados a otro evento.");
+  }
+
+  const { data: oradoresActuales, error: actualesError } = await db
+    .from("oradores_invitados")
+    .select("id")
+    .eq("evento_id", id);
+
+  if (actualesError) {
+    console.error(
+      "[ADMIN EVENTOS] Error consultando oradores asignados:",
+      actualesError.message
+    );
+    return fail("No se pudieron consultar los oradores del evento.");
+  }
+
+  const seleccionados = new Set(oradorIds);
+  const idsQuitar = (oradoresActuales ?? [])
+    .map((orador) => orador.id)
+    .filter((oradorId) => !seleccionados.has(oradorId));
+
+  if (idsQuitar.length > 0) {
+    const { error: quitarError } = await db
+      .from("oradores_invitados")
+      .update({ evento_id: null })
+      .in("id", idsQuitar);
+
+    if (quitarError) {
+      console.error(
+        "[ADMIN EVENTOS] Error quitando oradores:",
+        quitarError.message
+      );
+      return fail("No se pudieron actualizar los oradores del evento.");
+    }
+  }
+
+  if (oradorIds.length > 0) {
+    const { error: asignarError } = await db
+      .from("oradores_invitados")
+      .update({ evento_id: id })
+      .in("id", oradorIds);
+
+    if (asignarError) {
+      console.error(
+        "[ADMIN EVENTOS] Error asignando oradores:",
+        asignarError.message
+      );
+      return fail("No se pudieron guardar los oradores del evento.");
+    }
   }
 
   revalidatePath("/admin/eventos");

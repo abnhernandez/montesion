@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Save, Trash2, X } from "lucide-react";
-import type { EventoAdmin } from "@/app/admin/eventos/page";
+import type { EventoAdmin, OradorAdmin } from "@/app/admin/eventos/page";
 import {
   editarEvento,
   eliminarEvento,
@@ -25,9 +25,10 @@ function toLocalInput(iso: string | null): string {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
-export default function EditarEventoModal({ evento, onClose }: {
+export default function EditarEventoModal({ evento, onClose, oradores }: {
   evento: EventoAdmin;
   onClose: () => void;
+  oradores: OradorAdmin[];
 }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(editarEvento, initialState);
@@ -95,6 +96,40 @@ export default function EditarEventoModal({ evento, onClose }: {
           </div>
           <div><label htmlFor="edit-lugar" className={label}>Lugar</label><input id="edit-lugar" name="lugar" maxLength={500} defaultValue={evento.lugar ?? ""} className={input}/></div>
           <div><label htmlFor="edit-imagen" className={label}>URL de imagen</label><input id="edit-imagen" type="url" name="imagen_url" maxLength={2000} defaultValue={evento.imagen_url ?? ""} className={input}/></div>
+          <fieldset>
+            <legend className={label}>Oradores invitados</legend>
+            {oradores.length > 0 ? (
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {oradores.map((orador) => (
+                  <label key={orador.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-[#1A1A1A] p-3 text-sm text-neutral-200">
+                    <input
+                      type="checkbox"
+                      name="oradores"
+                      value={orador.id}
+                      defaultChecked={evento.oradorIds.includes(orador.id)}
+                      className="mt-0.5 accent-[#F5BE52]"
+                    />
+                    <span>{orador.nombre}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-neutral-500">También puedes crear oradores nuevos aquí.</p>
+            )}
+            <label htmlFor="edit-nuevos-oradores" className="mt-4 block text-xs font-semibold uppercase tracking-wide text-neutral-400">
+              Crear oradores nuevos
+            </label>
+            <textarea
+              id="edit-nuevos-oradores"
+              name="nuevos_oradores"
+              rows={4}
+              placeholder={"Nombre del orador | Descripción\nSegundo orador | Descripción"}
+              className="mt-2 w-full resize-y rounded-xl border border-white/10 bg-[#1A1A1A] p-4 text-sm text-white outline-none focus:border-[#F5BE52]/60"
+            />
+            <p className="mt-2 text-xs leading-5 text-neutral-500">
+              Usa una línea por orador. La descripción después de | es opcional.
+            </p>
+          </fieldset>
           <div><label htmlFor="edit-estado" className={label}>Estado</label><select id="edit-estado" name="estado" defaultValue={evento.estado} className={input}>
             {!(["publicado", "borrador", "cancelado"].includes(evento.estado)) && <option value={evento.estado} disabled>{evento.estado} (estado anterior)</option>}
             <option value="publicado">Publicado</option><option value="borrador">Borrador</option><option value="cancelado">Cancelado</option>

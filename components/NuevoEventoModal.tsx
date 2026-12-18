@@ -24,10 +24,12 @@ import {
   crearEvento,
   type EventoActionState,
 } from "@/lib/eventosAdmin";
+import type { OradorAdmin } from "@/app/admin/eventos/page";
 
 type Props = {
   open: boolean;
   onClose: () => void;
+  oradores: OradorAdmin[];
 };
 
 const initialState: EventoActionState = {
@@ -38,6 +40,7 @@ const initialState: EventoActionState = {
 export default function NuevoEventoModal({
   open,
   onClose,
+  oradores,
 }: Props) {
   const router = useRouter();
 
@@ -244,6 +247,48 @@ export default function NuevoEventoModal({
                 />
               </div>
             </div>
+
+            <fieldset>
+              <legend className={labelClass}>Oradores invitados</legend>
+              {oradores.length > 0 ? (
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {oradores.map((orador) => (
+                    <label
+                      key={orador.id}
+                      className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-[#1A1A1A] p-3 text-sm text-neutral-200"
+                    >
+                      <input
+                        type="checkbox"
+                        name="oradores"
+                        value={orador.id}
+                        className="mt-0.5 accent-[#F5BE52]"
+                      />
+                      <span>{orador.nombre}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-neutral-500">
+                  También puedes crear oradores nuevos aquí.
+                </p>
+              )}
+              <label
+                htmlFor="evento-nuevos-oradores"
+                className="mt-4 block text-xs font-semibold uppercase tracking-wide text-neutral-400"
+              >
+                Crear oradores nuevos
+              </label>
+              <textarea
+                id="evento-nuevos-oradores"
+                name="nuevos_oradores"
+                rows={4}
+                placeholder={"Nombre del orador | Descripción\nSegundo orador | Descripción"}
+                className="mt-2 w-full resize-y rounded-xl border border-white/10 bg-[#1A1A1A] p-4 text-sm text-white outline-none focus:border-[#F5BE52]/60"
+              />
+              <p className="mt-2 text-xs leading-5 text-neutral-500">
+                Usa una línea por orador. La descripción después de | es opcional.
+              </p>
+            </fieldset>
 
             <div>
               <label
