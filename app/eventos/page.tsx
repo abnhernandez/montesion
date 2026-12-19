@@ -227,7 +227,7 @@ export default async function EventosPage() {
       <section aria-label="Informes del congreso" className="bg-white px-5 py-12 md:px-8 md:py-16">
         <div className="mx-auto grid max-w-[1330px] gap-5 md:grid-cols-2">
           <a
-            href="https://wa.me/5273656406"
+            href="https://wa.me/529511691671?text=%C2%A1Hola%21+Dios+les+bendiga.+%F0%9F%99%8C%0A%0AEncontr%C3%A9+el+evento+Cielos+Abiertos+a+trav%C3%A9s+del+sitio+web+de+la+Iglesia+Monte+Si%C3%B3n%2C+en+la+secci%C3%B3n+de+Eventos%3A%0A%0A%F0%9F%8C%90+https%3A%2F%2Fmontesion-kfw.vercel.app%2Feventos%0A%0AMe+gustar%C3%ADa+recibir+m%C3%A1s+informaci%C3%B3n+sobre+esta+velada+juvenil.+%C2%BFPodr%C3%ADan+compartirme%2C+por+favor%2C+los+detalles+de%3A%0A%0A%F0%9F%93%85+Fecha+y+horario.%0A%F0%9F%93%8D+Ubicaci%C3%B3n+exacta.%0A%E2%9C%A8+Actividades+y+din%C3%A1micas.%0A%F0%9F%99%8C+Informaci%C3%B3n+general+para+asistir.%0A%0ATambi%C3%A9n+quisiera+conocer+si+hay+alguna+indicaci%C3%B3n+especial+que+deba+tener+en+cuenta.%0A%0A%C2%A1Muchas+gracias%21+Espero+poder+acompa%C3%B1arlos.+%F0%9F%98%8A"
             target="_blank"
             rel="noreferrer"
             className="relative flex min-h-[110px] items-center gap-5 overflow-hidden rounded-2xl border border-transparent bg-[#F6F6F6] px-7 py-6 shadow-[0_8px_24px_rgba(0,0,0,0.04)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5BE52] md:px-8"
@@ -238,7 +238,7 @@ export default async function EventosPage() {
             </svg>
             <span>
               <span className="block text-xs font-bold uppercase tracking-[0.25em] text-neutral-500">Informes</span>
-              <span className="mt-2 block text-base text-[#111111]">WhatsApp: 55 7365 6406</span>
+              <span className="mt-2 block text-base text-[#111111]">WhatsApp: 951 169 1671</span>
             </span>
           </a>
 
