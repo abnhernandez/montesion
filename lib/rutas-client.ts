@@ -2,12 +2,11 @@
 "use client"
 
 import { guardarUbicacionUsuario } from "@/lib/rutas-actions"
-import { getPositionFromWatch } from "@/lib/geolocation-client"
 
 export const CHURCH_COORDS = {
   lat: 17.077605,
   lng: -96.762161,
-}
+} as const
 
 export type TravelMode =
   | "driving"
@@ -27,108 +26,181 @@ export type OpenRouteToChurchResult = {
   errorMessage: string | null
 }
 
-function buildDestinationOnlyUrl() {
+// Configuración de rendimiento
+const CONFIG = {
+  accuracy: 500,
+  locationTimeout: 5000,
+  locationCache: 120000,
+  saveTimeout: 1200,
+} as const
+
+// Construcción centralizada de la ruta
+function buildRouteUrl(
+  travelMode: TravelMode = "driving",
+  origin?: {
+    lat: number
+    lng: number
+  },
+) {
   const params = new URLSearchParams({
     api: "1",
     destination: `${CHURCH_COORDS.lat},${CHURCH_COORDS.lng}`,
+    travelmode: travelMode,
+    dir_action: "navigate",
   })
+
+  if (origin) {
+    params.set("origin", `${origin.lat},${origin.lng}`)
+  }
 
   return `https://www.google.com/maps/dir/?${params.toString()}`
 }
 
-export function openDestinationOnlyRoute() {
-  window.open(
-    buildDestinationOnlyUrl(),
-    "_blank",
-    "noopener,noreferrer",
-  )
+// Redirección directa, sin ventanas emergentes
+function navigateToMaps(url: string) {
+  window.location.assign(url)
 }
 
+// Ruta sin coordenadas de origen
+export function openDestinationOnlyRoute(
+  travelMode: TravelMode = "driving",
+) {
+  navigateToMaps(buildRouteUrl(travelMode))
+}
+
+// Geolocalización rápida
+function getCurrentLocation(): Promise<GeolocationPosition | null> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve(null)
+      return
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve(position),
+      () => resolve(null),
+      {
+        enableHighAccuracy: false,
+        timeout: CONFIG.locationTimeout,
+        maximumAge: CONFIG.locationCache,
+      },
+    )
+  })
+}
+
+// Guardado con tiempo de espera limitado
+async function saveLocation(
+  latitude: number,
+  longitude: number,
+): Promise<boolean> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+
+  try {
+    return await Promise.race([
+      guardarUbicacionUsuario({
+        userLat: latitude,
+        userLng: longitude,
+      })
+        .then(() => true)
+        .catch(() => false),
+
+      new Promise<boolean>((resolve) => {
+        timeoutId = setTimeout(
+          () => resolve(false),
+          CONFIG.saveTimeout,
+        )
+      }),
+    ])
+  } catch {
+    return false
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId)
+    }
+  }
+}
+
+// Acción principal
 export async function openRouteToChurch(
   options: OpenRouteToChurchOptions = {},
 ): Promise<OpenRouteToChurchResult> {
   const {
-    accuracyThresholdMeters = 150,
+    accuracyThresholdMeters = CONFIG.accuracy,
     saveUserLocation = false,
     travelMode = "driving",
   } = options
 
-  let navigationWindow: Window | null = null
+  let savedLocation = false
 
   try {
-    if (!navigator.geolocation) {
-      throw new Error("Tu navegador no soporta geolocalización.")
-    }
+    const position = await getCurrentLocation()
 
-    // Abrimos durante la interacción del usuario.
-    navigationWindow = window.open("about:blank", "_blank")
+    // Si no hay ubicación, Google Maps gestiona el origen
+    if (!position) {
+      openDestinationOnlyRoute(travelMode)
 
-    if (!navigationWindow) {
-      throw new Error(
-        "Permite las ventanas emergentes para continuar.",
-      )
-    }
-
-    navigationWindow.opener = null
-
-    const position = await getPositionFromWatch({
-      enableHighAccuracy: true,
-      timeout: 15000,
-      maximumAge: 0,
-      requiredAccuracyMeters: accuracyThresholdMeters,
-    })
-
-    const { latitude, longitude, accuracy } = position.coords
-
-    if (accuracy > accuracyThresholdMeters) {
-      throw new Error(
-        "Houston, tenemos un problema.",
-      )
-    }
-
-    let savedLocation = false
-    let saveError: string | null = null
-
-    if (saveUserLocation) {
-      try {
-        await guardarUbicacionUsuario({
-          userLat: latitude,
-          userLng: longitude,
-        })
-
-        savedLocation = true
-      } catch {
-        saveError =
-          "Houston, tenemos un problema."
+      return {
+        opened: true,
+        savedLocation: false,
+        errorMessage: null,
       }
     }
 
-    const params = new URLSearchParams({
-      api: "1",
-      origin: `${latitude},${longitude}`,
-      destination: `${CHURCH_COORDS.lat},${CHURCH_COORDS.lng}`,
-      travelmode: travelMode,
+    const {
+      latitude,
+      longitude,
+      accuracy,
+    } = position.coords
+
+    // Si la precisión es insuficiente, no bloqueamos la ruta
+    if (accuracy > accuracyThresholdMeters) {
+      openDestinationOnlyRoute(travelMode)
+
+      return {
+        opened: true,
+        savedLocation: false,
+        errorMessage: null,
+      }
+    }
+
+    const routeUrl = buildRouteUrl(travelMode, {
+      lat: latitude,
+      lng: longitude,
     })
 
-    navigationWindow.location.replace(
-      `https://www.google.com/maps/dir/?${params.toString()}`,
-    )
+    // Guardado opcional con espera limitada
+    if (saveUserLocation) {
+      savedLocation = await saveLocation(
+        latitude,
+        longitude,
+      )
+    }
+
+    // Navegación directa en la misma pestaña
+    navigateToMaps(routeUrl)
 
     return {
       opened: true,
       savedLocation,
-      errorMessage: saveError,
+      errorMessage: null,
     }
-  } catch (error) {
-    navigationWindow?.close()
+  } catch {
+    // Último recurso: abrir el destino sin origen
+    try {
+      openDestinationOnlyRoute(travelMode)
 
-    return {
-      opened: false,
-      savedLocation: false,
-      errorMessage:
-        error instanceof Error
-          ? error.message
-          : "Ocurrió un error inesperado.",
+      return {
+        opened: true,
+        savedLocation,
+        errorMessage: null,
+      }
+    } catch {
+      return {
+        opened: false,
+        savedLocation,
+        errorMessage:
+          "No pudimos abrir la ruta. Inténtalo nuevamente.",
+      }
     }
   }
 }
