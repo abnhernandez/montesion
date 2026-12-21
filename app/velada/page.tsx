@@ -1,591 +1,655 @@
 
-"use client";
-
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image"
+import { Suspense } from "react"
 import {
-  ArrowDown,
   ArrowRight,
-  ArrowUpRight,
-  Clock3,
   MapPin,
   Music2,
-  Sparkles,
+  Heart,
   UsersRound,
   Share2,
-  MoonStar,
-} from "lucide-react";
-import Countdown from "@/components/countdown";
-import ShareButton from "@/components/share-button";
+} from "lucide-react"
 
-const eventDate = "2026-12-26T21:00:00-06:00";
+import AttendanceButton from "@/components/event/attendance-button"
+import RouteSelector from "@/components/event/route-selector"
+import EventCountdown from "@/components/event/event-countdown"
+import { obtenerEstadoAsistencia } from "@/lib/asistencia-actions"
 
-const address =
-  "Cuicatlán 184, Col. Niños Héroes, Santa María Atzompa, Oaxaca, México";
+// ─── Configuración ───────────────────────────────────
 
-const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-  "Iglesia Cristiana Monte Sion, " + address
-)}`;
+const STORAGE =
+  "https://kkvlqxbixubtzoebwupt.supabase.co/storage/v1/object/public"
+
+const EVENT = {
+  name: "Cielos Abiertos",
+  organization: "Iglesia Cristiana Monte Sion",
+  date: "26 de diciembre",
+  dateTime: "2026-12-26T20:00:00-06:00",
+  time: "8:00 PM",
+  year: 2026,
+  address:
+    "Cuicatlán 184, Col. Niños Héroes, Santa María Atzompa, Oaxaca, México",
+  image: `${STORAGE}/media/cielos-abiertos.jpg`,
+  logo: `${STORAGE}/branding/logo.png`,
+} as const
+
+const WHATSAPP_URL = `https://wa.me/?text=${encodeURIComponent(
+  `¡Vamos a la Velada Juvenil ${EVENT.name}! Este sábado ${EVENT.date} a las ${EVENT.time} en ${EVENT.organization}. Entrada libre. https://montesion-kfcw.vercel.app`
+)}`
 
 const experiences = [
   {
-    number: "01",
-    title: "Adoración en vivo",
+    title: "Adoración",
     description:
-      "Una noche para levantar nuestra voz y enfocar el corazón en Dios.",
+      "Un tiempo para levantar nuestra voz y poner nuestra mirada en Dios.",
     icon: Music2,
   },
   {
-    number: "02",
     title: "Dinámicas",
     description:
-      "Momentos para conectar, participar y compartir como generación.",
-    icon: Sparkles,
+      "Momentos para participar, conocernos y compartir como generación.",
+    icon: Heart,
   },
   {
-    number: "03",
     title: "Convivencia",
     description:
-      "Ven con tus amigos y conoce a más jóvenes de la familia Monte Sion.",
+      "Una oportunidad para crear amistades y fortalecer nuestra familia juvenil.",
     icon: UsersRound,
   },
-];
+]
 
-export default function Home() {
-  const [countdownReady, setCountdownReady] = useState(false);
-  const audioRef = useRef<HTMLAudioElement>(null);
+// ─── Sistema de diseño ───────────────────────────────
 
-  // REPRODUCCIÓN AUTOMÁTICA INTELIGENTE
-  useEffect(() => {
-    setCountdownReady(true);
+const UI = {
+  container:
+    "mx-auto w-full max-w-7xl px-5 sm:px-8 lg:px-12",
 
-    const audio = audioRef.current;
+  section:
+    "py-16 sm:py-20 lg:py-24",
 
-    if (!audio) return;
+  grid:
+    "grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-10 lg:gap-14",
 
-    audio.volume = 0.35;
+  heading:
+    "font-serif text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl",
 
-    let isPlaying = false;
+  eyebrow:
+    "text-[11px] font-semibold uppercase tracking-[0.18em]",
 
-    const cleanup = () => {
-      document.removeEventListener("click", handleInteraction);
-      document.removeEventListener("touchstart", handleInteraction);
-      document.removeEventListener("keydown", handleInteraction);
-    };
+  focus:
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-4 focus-visible:ring-offset-[#15120f]",
 
-    const playMusic = async () => {
-      if (isPlaying) return;
+  transition:
+    "transition-colors duration-200 ease-out motion-reduce:transition-none",
 
-      try {
-        await audio.play();
+  button:
+    "group inline-flex min-h-12 items-center justify-center gap-3 rounded-lg px-6 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none",
+} as const
 
-        isPlaying = true;
-        cleanup();
-      } catch (error) {
-        console.log(
-          "El navegador requiere interacción para reproducir el audio."
-        );
-      }
-    };
+// ─── Elementos reutilizables ─────────────────────────
 
-    function handleInteraction() {
-      void playMusic();
-    }
+function ArrowIcon() {
+  return (
+    <ArrowRight
+      size={17}
+      strokeWidth={1.7}
+      aria-hidden="true"
+      className="
+        shrink-0 transition-transform duration-200
+        motion-safe:group-hover:translate-x-0.5
+        motion-reduce:transition-none
+      "
+    />
+  )
+}
 
-    // Primer intento: reproducción automática al entrar.
-    void playMusic();
+function BrandLogo({
+  priority = false,
+}: {
+  priority?: boolean
+}) {
+  return (
+    <Image
+      src={EVENT.logo}
+      alt={EVENT.organization}
+      width={150}
+      height={50}
+      priority={priority}
+      unoptimized
+      className="h-9 w-auto shrink-0 object-contain"
+    />
+  )
+}
 
-    // Si Chrome bloquea el audio, esperar la primera interacción.
-    document.addEventListener("click", handleInteraction);
-    document.addEventListener("touchstart", handleInteraction);
-    document.addEventListener("keydown", handleInteraction);
+// ─── Hero ────────────────────────────────────────────
 
-    return () => {
-      cleanup();
-    };
-  }, []);
-
-  const whatsappText = encodeURIComponent(
-    "¡Vamos a la Velada Juvenil 2026! 🔥 Sábado 26 de diciembre desde las 9:00 PM en Iglesia Cristiana Monte Sion. ¡Entrada libre! ¿Te unes?"
-  );
-
-  const whatsappUrl = `https://wa.me/?text=${whatsappText}`;
+function Hero() {
+  const details = [
+    { label: "Fecha", value: EVENT.date },
+    { label: "Hora", value: EVENT.time },
+    { label: "Acceso", value: "Entrada libre" },
+  ]
 
   return (
-    <main className="overflow-hidden bg-obsidian text-ivory">
-
-      {/* HEADER */}
-      <header className="absolute inset-x-0 top-0 z-30">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 md:px-10">
-
-          <a
-            href="#inicio"
-            aria-label="Monte Sion, inicio"
-            className="flex items-center gap-3"
-          >
-            <img
-              src="https://kkvlqxbixubtzoebwupt.supabase.co/storage/v1/object/public/branding/logo.png"
-              alt="Iglesia Cristiana Monte Sion"
-              className="h-10 w-auto max-w-36 object-contain"
-            />
-          </a>
-
-          <a
-            href="#ubicacion"
-            className="liquid-pill hidden rounded-full px-5 py-2.5 text-xs font-bold tracking-[0.18em] text-white/90 sm:inline-flex"
-          >
-            CÓMO LLEGAR <ArrowUpRight className="ml-2 h-4 w-4" />
-          </a>
-
-          <span className="rounded-full border border-white/20 bg-white/5 px-3 py-2 text-[10px] font-bold tracking-[0.2em] text-gold sm:hidden">
-            ENTRADA LIBRE
-          </span>
-
-        </nav>
-      </header>
-
-      {/* HERO */}
-      <section
-        id="inicio"
-        className="hero relative flex min-h-[85svh] items-center md:min-h-screen"
-      >
-
-        <div className="hero-grain pointer-events-none absolute inset-0" />
-
-        <div className="absolute inset-0 bg-gradient-to-b from-obsidian/65 via-obsidian/20 to-obsidian" />
-
-        <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-12 px-5 pb-16 pt-36 md:grid-cols-[1.2fr_.8fr] md:items-end md:px-10 md:pb-24">
-
-          <div className="max-w-4xl">
-
-            <div className="mb-7 flex items-center gap-3">
-              <span className="h-px w-10 bg-amber" />
-
-              <p className="text-[10px] font-bold tracking-[0.32em] text-gold/90">
-                IGLESIA CRISTIANA MONTE SION PRESENTA
-              </p>
-            </div>
-
-            <h1 className="display-title text-[clamp(4.3rem,12vw,10.5rem)] leading-[.78] tracking-[-.065em]">
-              VELADA
-              <br />
-              <span className="text-gold">JUVENIL.</span>
-            </h1>
-
-            <p className="mt-8 max-w-xl text-lg font-medium leading-relaxed text-white/75 md:text-2xl">
-              Una noche. Una generación.
-              <br className="hidden sm:block" />
-              Un encuentro con Dios.
-            </p>
-
-            <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-
-              <a
-                href="#experiencia"
-                className="liquid-pill inline-flex items-center justify-center rounded-full px-7 py-4 text-xs font-black tracking-[0.16em] text-white"
-              >
-                QUIERO ESTAR AHÍ
-                <ArrowRight className="ml-3 h-4 w-4" />
-              </a>
-
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="liquid-pill inline-flex items-center justify-center rounded-full px-7 py-4 text-xs font-bold tracking-[0.16em] text-white"
-              >
-                INVITAR A UN AMIGO
-                <Share2 className="ml-3 h-4 w-4" />
-              </a>
-
-            </div>
-          </div>
-
-          {/* TARJETA DEL EVENTO */}
-          <div className="glass-panel liquid-glass relative max-w-md justify-self-start p-6 md:justify-self-end md:p-8">
-
-            <div className="flex items-start justify-between">
-              <p className="text-[10px] font-bold tracking-[0.25em] text-blue-100/70">
-                RESERVA LA FECHA
-              </p>
-
-              <span className="rounded-full bg-amber/15 px-3 py-1 text-[9px] font-black tracking-[0.2em] text-gold">
-                ENTRADA LIBRE
-              </span>
-            </div>
-
-            <div className="mt-7 flex items-end gap-4">
-              <span className="display-title text-8xl leading-[.8]">
-                26
-              </span>
-
-              <div className="pb-1">
-                <p className="text-xs font-black tracking-[0.24em]">
-                  SÁBADO
-                </p>
-
-                <p className="mt-1 text-sm tracking-[0.2em] text-white/60">
-                  DICIEMBRE
-                </p>
-              </div>
-            </div>
-
-            <div className="my-6 h-px bg-white/15" />
-
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-[10px] font-bold tracking-[0.2em] text-white/50">
-                  COMENZAMOS A LAS
-                </p>
-
-                <p className="mt-1 text-3xl font-black tracking-tight">
-                  9:00 PM
-                </p>
-              </div>
-
-              <MoonStar
-                className="h-10 w-10 text-gold/80"
-                strokeWidth={1.2}
-              />
-            </div>
-
-            <p className="mt-4 text-xs font-semibold tracking-[0.12em] text-gold/75">
-              TODA LA NOCHE · HASTA EL AMANECER
-            </p>
-
-          </div>
-        </div>
-
-        <a
-          href="#manifiesto"
-          className="absolute bottom-6 left-1/2 z-10 hidden -translate-x-1/2 items-center gap-2 text-[9px] font-bold tracking-[0.25em] text-white/50 md:flex"
-        >
-          DESCUBRE LA EXPERIENCIA
-          <ArrowDown className="h-3 w-3" />
-        </a>
-
-      </section>
-
-      {/* MANIFIESTO */}
-      <section
-        id="manifiesto"
-        className="relative mx-auto grid max-w-7xl gap-10 px-5 py-24 md:grid-cols-12 md:px-10 md:py-36"
-      >
-
-        <div className="md:col-span-5">
-          <p className="eyebrow">MÁS QUE UNA REUNIÓN</p>
-
-          <h2 className="section-title mt-5">
-            No es una noche más<span className="text-amber">.</span>
-          </h2>
-        </div>
-
-        <div className="md:col-span-6 md:col-start-7 md:pt-8">
-
-          <p className="text-xl leading-relaxed text-white/75 md:text-2xl">
-            Es una oportunidad para hacer una pausa, reunirnos como jóvenes y
-            buscar a Dios juntos. Una noche para adorar, reír, convivir y crear
-            recuerdos que nos animen a seguir caminando con Él.
-          </p>
-
-          <p className="mt-7 border-l border-amber/60 pl-5 text-sm leading-7 text-gold/70">
-            Ven con el corazón dispuesto. No necesitas traer nada más que tus
-            ganas de compartir esta noche.
-          </p>
-
-        </div>
-      </section>
-
-      {/* EXPERIENCIAS */}
-      <section
-        id="experiencia"
-        className="relative bg-charcoal py-24 md:py-32"
-      >
-
-        <div className="mx-auto max-w-7xl px-5 md:px-10">
-
-          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-
-            <div>
-              <p className="eyebrow">LA NOCHE SE VIVE JUNTOS</p>
-
-              <h2 className="section-title mt-5">
-                Esto es lo que nos espera.
-              </h2>
-            </div>
-
-            <p className="max-w-sm text-sm leading-6 text-white/55">
-              Tres espacios para conectar con Dios y con otros jóvenes.
-            </p>
-
-          </div>
-
-          <div className="experience-grid mt-14 grid gap-4">
-
-            {experiences.map((item) => {
-              const Icon = item.icon;
-
-              return (
-                <article
-                  key={item.number}
-                  className="experience-card liquid-glass group min-h-[280px] p-7 md:p-9"
-                >
-
-                  <div className="flex items-center justify-between">
-
-                    <span className="text-xs font-bold tracking-[0.2em] text-gold/55">
-                      {item.number}
-                    </span>
-
-                    <Icon
-                      className="h-7 w-7 text-gold/80 transition group-hover:scale-110"
-                      strokeWidth={1.4}
-                    />
-
-                  </div>
-
-                  <h3 className="mt-16 text-2xl font-black tracking-tight">
-                    {item.title}
-                  </h3>
-
-                  <p className="mt-3 max-w-xs text-sm leading-6 text-white/55">
-                    {item.description}
-                  </p>
-
-                </article>
-              );
-            })}
-
-          </div>
-        </div>
-      </section>
-
-      {/* CUENTA REGRESIVA */}
-      <section className="relative overflow-hidden py-24 md:py-32">
-
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_50%,rgba(245,158,11,.22),transparent_65%)]" />
-
-        <div className="relative mx-auto max-w-7xl px-5 text-center md:px-10">
-
-          <p className="eyebrow justify-center">
-            LA CUENTA REGRESIVA COMIENZA
-          </p>
-
-          <h2 className="section-title mt-5">
-            Nos vemos esa noche.
-          </h2>
-
-          <p className="mx-auto mt-5 max-w-lg text-sm leading-6 text-white/55">
-            Sábado 26 de diciembre · 9:00 PM · Prepara tu corazón y trae a tus amigos.
-          </p>
-
-          {countdownReady ? (
-            <Countdown target={eventDate} />
-          ) : (
-            <div aria-hidden="true" className="mx-auto mt-8 h-16" />
-          )}
-
-          <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
-
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="liquid-pill inline-flex items-center justify-center rounded-full px-7 py-4 text-xs font-black tracking-[0.15em] text-white"
-            >
-              INVITAR POR WHATSAPP
-              <ArrowUpRight className="ml-2 h-4 w-4" />
-            </a>
-
-            <ShareButton />
-
-          </div>
-        </div>
-      </section>
-
-      {/* UBICACIÓN */}
-      <section
-        id="ubicacion"
-        className="bg-ivory py-20 text-obsidian md:py-28"
-      >
-
-        <div className="mx-auto grid max-w-7xl gap-10 px-5 md:grid-cols-2 md:items-center md:px-10">
-
-          <div>
-
-            <p className="text-[10px] font-black tracking-[0.28em] text-stone-600">
-              AQUÍ NOS ENCONTRAMOS
-            </p>
-
-            <h2 className="mt-5 text-5xl font-black tracking-[-0.06em] md:text-7xl">
-              Tu lugar está aquí.
-            </h2>
-
-            <div className="mt-9 flex gap-4">
-
-              <MapPin className="mt-1 h-5 w-5 shrink-0 text-ember" />
-
-              <div>
-                <p className="font-black">
-                  Iglesia Cristiana Monte Sion
-                </p>
-
-                <p className="mt-2 max-w-sm text-sm leading-6 text-stone-700">
-                  {address}
-                </p>
-              </div>
-
-            </div>
-
-            <div className="mt-5 flex gap-4">
-
-              <Clock3 className="mt-1 h-5 w-5 shrink-0 text-ember" />
-
-              <div>
-                <p className="font-black">
-                  Sábado 26 de diciembre
-                </p>
-
-                <p className="mt-1 text-sm text-stone-700">
-                  A partir de las 9:00 PM · Toda la noche
-                </p>
-              </div>
-
-            </div>
-
-            <a
-              href={mapsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="location-cta mt-9"
-            >
-              CÓMO LLEGAR
-            </a>
-
-          </div>
-
-          {/* MAPA VISUAL */}
-          <div className="map-card relative min-h-[340px] overflow-hidden rounded-sm border border-stone-300">
-
-            <div
-              className="absolute inset-0 opacity-40"
-              style={{
-                backgroundImage:
-                  "linear-gradient(#a8a29e 1px, transparent 1px), linear-gradient(90deg, #a8a29e 1px, transparent 1px)",
-                backgroundSize: "42px 42px",
-              }}
-            />
-
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,.2),transparent_70%)]" />
-
-            <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center">
-
-              <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-obsidian text-ivory shadow-2xl shadow-stone-900/30">
-                <MapPin className="h-6 w-6" />
-              </span>
-
-              <span className="bg-ivory px-4 py-2 text-xs font-black tracking-wide shadow-lg">
-                MONTE SION
-              </span>
-
-              <span className="mt-2 text-[10px] font-bold tracking-[0.2em] text-stone-700">
-                SANTA MARÍA ATZOMPA
-              </span>
-
-            </div>
-
-            <a
-              href={mapsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="absolute bottom-4 right-4 rounded-full bg-ivory px-4 py-2 text-[10px] font-black tracking-wider text-obsidian shadow-lg"
-            >
-              ABRIR MAPA ↗
-            </a>
-
-          </div>
-
-        </div>
-      </section>
-
-      {/* INVITACIÓN FINAL */}
-      <section className="relative px-5 py-24 text-center md:px-10 md:py-32">
-
-        <div className="mx-auto max-w-4xl">
-
-          <p className="eyebrow justify-center">
-            NO VENGAS SOLO
-          </p>
-
-          <h2 className="display-title mt-6 text-6xl leading-[.9] tracking-[-.06em] md:text-8xl">
-            HAZ QUE
-            <br />
-            <span className="text-gold">ALGUIEN MÁS</span>
-            <br />
-            LO VIVA.
-          </h2>
-
-          <p className="mx-auto mt-7 max-w-xl text-base leading-7 text-white/60">
-            Piensa en ese amigo al que te gustaría invitar. Comparte esta
-            invitación y vivan juntos una noche especial.
-          </p>
-
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="liquid-pill mt-9 inline-flex items-center rounded-full px-8 py-4 text-xs font-black tracking-[0.16em] text-white"
-          >
-            COMPARTIR INVITACIÓN
-            <Share2 className="ml-3 h-4 w-4" />
-          </a>
-
-        </div>
-      </section>
-
-      {/* FOOTER */}
-      <footer className="border-t border-white/10 bg-obsidian px-5 py-10 md:px-10">
-
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-7 text-center md:flex-row md:text-left">
-
-          <div className="flex items-center gap-3">
-
-            <img
-              src="https://kkvlqxbixubtzoebwupt.supabase.co/storage/v1/object/public/branding/logo.png"
-              alt=""
-              className="h-9 w-auto max-w-28 object-contain"
-            />
-
-            <div>
-              <p className="text-xs font-black tracking-[0.15em]">
-                IGLESIA CRISTIANA MONTE SION
-              </p>
-
-              <p className="mt-1 text-[10px] text-white/40">
-                Velada Juvenil 2026
-              </p>
-            </div>
-
-          </div>
-
-          <p className="max-w-md text-xs italic leading-6 text-white/50">
-            “Los que en la casa de Jehová estáis, por las noches.” — Salmos 134:1
-          </p>
-
-          <p className="text-[9px] font-bold tracking-[0.2em] text-white/30">
-            SÁBADO 26 · 9:00 PM
-          </p>
-
-        </div>
-      </footer>
-
-      {/* AUDIO DE FONDO */}
-      <audio
-        ref={audioRef}
-        src="/toda-la-noche-sin-parar.mp3"
-        loop
-        preload="auto"
+    <section
+      id="inicio"
+      aria-labelledby="hero-title"
+      className="
+        relative isolate flex min-h-[680px] items-end
+        sm:min-h-[740px] lg:min-h-[min(900px,100svh)]
+      "
+    >
+      <Image
+        src={EVENT.image}
+        alt="Velada Juvenil Cielos Abiertos"
+        fill
+        priority
+        unoptimized
+        sizes="100vw"
+        className="-z-20 object-cover object-center"
       />
 
-    </main>
-  );
+      {/* Una sola capa para garantizar legibilidad */}
+      <div
+        aria-hidden="true"
+        className="
+          pointer-events-none absolute inset-0 -z-10
+          bg-gradient-to-t from-[#15120f]
+          via-[#15120f]/70 to-black/40
+        "
+      />
+
+      <div className={`${UI.container} pb-12 pt-32 lg:pb-16`}>
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+
+          <div className="min-w-0 lg:col-span-10">
+            <div className="mb-6 flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="h-px w-8 bg-amber-200/70"
+              />
+
+              <p className={`${UI.eyebrow} text-amber-200`}>
+                Velada Juvenil {EVENT.year}
+              </p>
+            </div>
+
+            <h1
+              id="hero-title"
+              className="
+                font-serif
+                text-[clamp(3.2rem,11vw,8.5rem)]
+                font-bold leading-[0.86]
+                tracking-[-0.065em] text-white
+              "
+            >
+              <span className="block">CIELOS</span>
+              <span className="block">ABIERTOS</span>
+            </h1>
+
+            <p className="mt-7 max-w-lg text-base leading-relaxed text-white/80 sm:text-lg">
+              Una noche para reunirnos y buscar juntos
+              la presencia de Dios.
+            </p>
+
+            <a
+              href="#asistencia"
+              className={`
+                ${UI.button} ${UI.focus}
+                mt-8 w-full bg-[#dfb778] text-[#211b16]
+                hover:bg-[#ebc68f] active:bg-[#cda568]
+                sm:w-auto
+              `}
+            >
+              Confirmar asistencia
+              <ArrowIcon />
+            </a>
+          </div>
+
+          <dl
+            className="
+              grid grid-cols-2 gap-x-5 gap-y-6
+              border-t border-white/15 pt-6
+              sm:grid-cols-3 lg:col-span-12
+              lg:max-w-3xl lg:gap-12
+            "
+          >
+            {details.map(({ label, value }) => (
+              <div key={label}>
+                <dt className="text-xs font-medium text-white/60">
+                  {label}
+                </dt>
+
+                <dd className="mt-1.5 text-base font-medium text-white sm:text-lg">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ─── Encuentro y experiencias ────────────────────────
+
+function Experiences() {
+  return (
+    <section
+      id="encuentro"
+      aria-labelledby="experience-title"
+      className={UI.section}
+    >
+      <div className={UI.container}>
+
+        <div className={`${UI.grid} items-end`}>
+          <div className="min-w-0 md:col-span-7">
+            <p className={`${UI.eyebrow} text-[#d6ad70]`}>
+              El encuentro
+            </p>
+
+            <h2
+              id="experience-title"
+              className={`${UI.heading} mt-4 max-w-2xl`}
+            >
+              Una noche para buscar a Dios juntos.
+            </h2>
+          </div>
+
+          <p
+            className="
+              max-w-lg text-base leading-relaxed
+              text-white/65 md:col-span-5 lg:text-lg
+            "
+          >
+            Un espacio para congregarnos, adorar,
+            compartir como jóvenes y fortalecer
+            nuestra fe en el Señor.
+          </p>
+        </div>
+
+        <div
+          className="
+            mt-12 grid grid-cols-1 gap-8
+            sm:grid-cols-3 sm:gap-6 lg:mt-16 lg:gap-12
+          "
+        >
+          {experiences.map(
+            ({ title, description, icon: Icon }) => (
+              <article
+                key={title}
+                className="border-t border-white/15 pt-6"
+              >
+                <Icon
+                  size={25}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                  className="text-[#d6ad70]"
+                />
+
+                <h3 className="mt-5 font-serif text-2xl font-semibold">
+                  {title}
+                </h3>
+
+                <p className="mt-3 max-w-sm text-sm leading-7 text-white/60">
+                  {description}
+                </p>
+              </article>
+            )
+          )}
+        </div>
+
+        <figure
+          className="
+            mt-12 border-l border-[#d6ad70]/50
+            pl-5 sm:pl-7 lg:mt-16
+          "
+        >
+          <blockquote className="max-w-3xl font-serif text-lg italic leading-relaxed text-[#ded5c8] sm:text-xl">
+            “Alabad al Señor, porque él es bueno;
+            porque para siempre es su misericordia.”
+          </blockquote>
+
+          <figcaption className="mt-3 text-xs font-medium text-[#d6ad70]">
+            Salmos 136:1
+          </figcaption>
+        </figure>
+
+      </div>
+    </section>
+  )
+}
+
+// ─── Cuenta regresiva ────────────────────────────────
+
+function Countdown() {
+  return (
+    <section
+      aria-labelledby="countdown-title"
+      className="
+        border-y border-white/[0.08]
+        bg-[#211b16] py-12 sm:py-16
+      "
+    >
+      <div className={UI.container}>
+        <div className={`${UI.grid} items-center`}>
+
+          <div className="text-center md:col-span-5 md:text-left">
+            <p className={`${UI.eyebrow} text-[#d6ad70]`}>
+              Cuenta regresiva
+            </p>
+
+            <h2
+              id="countdown-title"
+              className="mt-3 font-serif text-3xl font-semibold tracking-tight sm:text-4xl"
+            >
+              Nos vemos pronto.
+            </h2>
+          </div>
+
+          <div className="min-w-0 md:col-span-7">
+            <EventCountdown />
+          </div>
+
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ─── Estado de asistencia ────────────────────────────
+
+async function AttendanceConfirmation() {
+  const confirmed = await obtenerEstadoAsistencia()
+
+  return (
+    <AttendanceButton initialConfirmed={confirmed} />
+  )
+}
+
+function AttendanceSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      className="
+        h-12 w-full rounded-lg bg-stone-300/60
+        motion-safe:animate-pulse
+      "
+    >
+      <span className="sr-only">
+        Cargando estado de asistencia.
+      </span>
+    </div>
+  )
+}
+
+// ─── Asistencia y ubicación ─────────────────────────
+
+function EventInformation() {
+  return (
+    <section
+      aria-label="Información y planificación del evento"
+      className={`bg-[#f4f0e8] text-[#29241e] ${UI.section}`}
+    >
+      <div className={UI.container}>
+        <div className={`${UI.grid} items-start`}>
+
+          {/* Asistencia */}
+          <div
+            id="asistencia"
+            className="
+              min-w-0 scroll-mt-8
+              md:col-span-6 lg:pr-8
+            "
+          >
+            <p className={`${UI.eyebrow} text-amber-800`}>
+              Asistencia
+            </p>
+
+            <h2 className={`${UI.heading} mt-4`}>
+              ¿Nos acompañas?
+            </h2>
+
+            <p className="mt-5 max-w-md text-sm leading-7 text-stone-600 sm:text-base">
+              Tu confirmación nos ayudará a preparar
+              mejor esta noche. No necesitas registrarte
+              ni llenar formularios.
+            </p>
+
+            <div className="mt-8 max-w-md">
+              <Suspense fallback={<AttendanceSkeleton />}>
+                <AttendanceConfirmation />
+              </Suspense>
+            </div>
+          </div>
+
+          {/* Ubicación */}
+          <div
+            id="ubicacion"
+            className="
+              min-w-0 scroll-mt-8
+              border-t border-stone-300/80 pt-9
+              md:col-span-6 md:border-l md:border-t-0
+              md:pl-8 md:pt-0 lg:pl-12
+            "
+          >
+            <p className={`${UI.eyebrow} text-amber-800`}>
+              Ubicación
+            </p>
+
+            <h2 className={`${UI.heading} mt-4`}>
+              Cómo llegar.
+            </h2>
+
+            <address className="mt-5 flex items-start gap-3 not-italic">
+              <MapPin
+                size={21}
+                strokeWidth={1.6}
+                aria-hidden="true"
+                className="mt-0.5 shrink-0 text-stone-500"
+              />
+
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-stone-900">
+                  {EVENT.organization}
+                </p>
+
+                <p className="mt-1.5 max-w-sm text-sm leading-6 text-stone-600">
+                  {EVENT.address}
+                </p>
+              </div>
+            </address>
+
+            <div className="mt-8">
+              <RouteSelector />
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ─── Compartir invitación ────────────────────────────
+
+function ShareInvitation() {
+  return (
+    <section
+      aria-labelledby="share-title"
+      className={UI.section}
+    >
+      <div className={UI.container}>
+        <div className={`${UI.grid} items-center`}>
+
+          <div className="min-w-0 md:col-span-8">
+            <p className={`${UI.eyebrow} text-[#d6ad70]`}>
+              Comparte la invitación
+            </p>
+
+            <h2
+              id="share-title"
+              className={`${UI.heading} mt-4`}
+            >
+              Haz que alguien más{" "}
+              <span className="text-[#d6ad70]">
+                lo viva.
+              </span>
+            </h2>
+
+            <p className="mt-4 max-w-lg text-sm leading-7 text-white/65 sm:text-base">
+              Invita a alguien a compartir esta noche
+              con nosotros.
+            </p>
+          </div>
+
+          <div className="md:col-span-4 md:flex md:justify-end">
+            <a
+              href={WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`
+                ${UI.button} ${UI.focus}
+                w-full border border-[#d6ad70]/50
+                text-[#dfb778]
+                hover:border-[#d6ad70]/80
+                hover:bg-[#d6ad70]/10
+                active:bg-[#d6ad70]/15
+                sm:w-auto
+              `}
+            >
+              <Share2
+                size={17}
+                strokeWidth={1.7}
+                aria-hidden="true"
+              />
+
+              Compartir invitación
+            </a>
+          </div>
+
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ─── Footer ──────────────────────────────────────────
+
+function Footer() {
+  return (
+    <footer className="border-t border-white/[0.08]">
+      <div className={UI.container}>
+
+        <figure className="mx-auto max-w-3xl py-12 text-center sm:py-16">
+
+          <blockquote
+            className="
+              space-y-4 font-serif text-lg
+              leading-relaxed text-[#ded5c8]
+              sm:text-xl lg:text-2xl
+            "
+          >
+            <p>
+              “Bendigan al SEÑOR todos ustedes sus siervos,
+              que de noche permanecen en la casa del SEÑOR.
+            </p>
+
+            <p>
+              Eleven sus manos hacia el santuario
+              y bendigan al SEÑOR.
+            </p>
+
+            <p className="text-[#d6ad70]">
+              Que desde Sion te bendiga el SEÑOR,
+              que hizo el cielo y la tierra.”
+            </p>
+          </blockquote>
+
+          <figcaption className="mt-6">
+            <cite
+              className={`
+                ${UI.eyebrow}
+                not-italic text-white/55
+              `}
+            >
+              Salmo 134:1–3 · NVI
+            </cite>
+          </figcaption>
+
+        </figure>
+
+        <div
+          className="
+            flex flex-col items-center justify-between
+            gap-6 border-t border-white/[0.08]
+            py-7 text-center
+            sm:flex-row sm:text-left
+          "
+        >
+          <a
+            href="#inicio"
+            aria-label="Monte Sion, volver al inicio"
+            className={`
+              group flex flex-col items-center
+              gap-3 rounded-md sm:flex-row
+              ${UI.focus}
+            `}
+          >
+            <BrandLogo />
+
+            <div>
+              <p
+                className={`
+                  text-xs font-medium text-white/80
+                  group-hover:text-white
+                  ${UI.transition}
+                `}
+              >
+                {EVENT.organization}
+              </p>
+
+              <p className="mt-1 text-xs text-white/55">
+                Velada Juvenil {EVENT.year}
+              </p>
+            </div>
+          </a>
+
+          <div className="sm:text-right">
+            <p className="text-xs font-medium text-[#d6ad70]">
+              {EVENT.name}
+            </p>
+
+            <p className="mt-1 text-xs text-white/55">
+              <time dateTime={EVENT.dateTime}>
+                {EVENT.date} de {EVENT.year}
+              </time>
+            </p>
+          </div>
+        </div>
+
+      </div>
+    </footer>
+  )
+}
+
+// ─── Página principal ───────────────────────────────
+
+export default function Home() {
+  return (
+    <div className="min-h-screen bg-[#15120f] text-[#f6f1e9] antialiased">
+      <main>
+        <Hero />
+        <Experiences />
+        <Countdown />
+        <EventInformation />
+        <ShareInvitation />
+      </main>
+
+      <Footer />
+    </div>
+  )
 }
