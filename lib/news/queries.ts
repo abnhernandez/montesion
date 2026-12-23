@@ -8,15 +8,7 @@ export async function getPublishedNews(): Promise<News[]> {
 
   const { data, error } = await supabase
     .from("noticias")
-    .select(`
-      id,
-      title,
-      slug,
-      description,
-      image_url,
-      category,
-      created_at
-    `)
+    .select("*")
     .eq("is_published", true)
     .order("created_at", { ascending: false })
 
