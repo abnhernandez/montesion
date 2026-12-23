@@ -20,6 +20,37 @@ import { BIOMETRIC_CONFIG as config } from "@/lib/biometric/config"
 
 type Purpose = "registration" | "authentication"
 
+type DatabaseError = {
+  code?: string
+  message?: string
+  details?: string | null
+  hint?: string | null
+}
+
+// ======================================================
+// ERROR HANDLER
+// ======================================================
+
+function handleDatabaseError(
+  operation: string,
+  error: DatabaseError,
+  publicMessage: string
+): never {
+  console.error(`[BIOMETRIC] ${operation}`, {
+    code: error.code ?? "UNKNOWN",
+    message: error.message ?? "Unknown error",
+    details: error.details ?? null,
+    hint: error.hint ?? null,
+    timestamp: new Date().toISOString(),
+  })
+
+  throw new Error(publicMessage)
+}
+
+// ======================================================
+// AUTHENTICATION
+// ======================================================
+
 async function requireUser() {
   const supabase = await createSupabaseServerClient()
 
@@ -29,11 +60,20 @@ async function requireUser() {
   } = await supabase.auth.getUser()
 
   if (error || !user) {
+    console.warn("[BIOMETRIC] Authentication required", {
+      code: error?.code ?? "NO_SESSION",
+      message: error?.message ?? "No authenticated user",
+    })
+
     throw new Error("Debes iniciar sesión.")
   }
 
   return user
 }
+
+// ======================================================
+// SECURITY STATE
+// ======================================================
 
 async function readSecurity(userId: string) {
   const admin = createAdminDb()
@@ -44,7 +84,13 @@ async function readSecurity(userId: string) {
     .eq("user_id", userId)
     .maybeSingle()
 
-  if (error) throw new Error("Error consultando seguridad.")
+  if (error) {
+    handleDatabaseError(
+      "readSecurity",
+      error,
+      "No se pudo consultar el estado de seguridad."
+    )
+  }
 
   const lockedUntil = data?.locked_until
     ? new Date(data.locked_until).getTime()
@@ -70,6 +116,10 @@ async function assertUnlocked(userId: string) {
   }
 }
 
+// ======================================================
+// CHALLENGE MANAGEMENT
+// ======================================================
+
 async function saveChallenge(
   userId: string,
   purpose: Purpose,
@@ -79,17 +129,26 @@ async function saveChallenge(
 
   const { error } = await admin
     .from("biometric_challenges")
-    .upsert({
-      user_id: userId,
-      purpose,
-      challenge,
-      expires_at: new Date(
-        Date.now() + config.challengeDuration
-      ).toISOString(),
-    })
+    .upsert(
+      {
+        user_id: userId,
+        purpose,
+        challenge,
+        expires_at: new Date(
+          Date.now() + config.challengeDuration
+        ).toISOString(),
+      },
+      {
+        onConflict: "user_id,purpose",
+      }
+    )
 
   if (error) {
-    throw new Error("No se pudo generar el desafío.")
+    handleDatabaseError(
+      "saveChallenge",
+      error,
+      "No se pudo generar el desafío."
+    )
   }
 }
 
@@ -99,8 +158,6 @@ async function consumeChallenge(
 ) {
   const admin = createAdminDb()
 
-  // Eliminar y recuperar en una sola operación.
-  // Impide reutilizar el mismo desafío.
   const { data, error } = await admin
     .from("biometric_challenges")
     .delete()
@@ -110,12 +167,24 @@ async function consumeChallenge(
     .select("challenge")
     .maybeSingle()
 
-  if (error || !data) {
-    throw new Error("Desafío inválido o expirado.")
+  if (error) {
+    handleDatabaseError(
+      "consumeChallenge",
+      error,
+      "No se pudo validar el desafío."
+    )
+  }
+
+  if (!data) {
+    throw new Error("Desafío inválido, utilizado o expirado.")
   }
 
   return data.challenge
 }
+
+// ======================================================
+// FAILED ATTEMPTS
+// ======================================================
 
 async function updateAttempts(
   userId: string,
@@ -132,39 +201,68 @@ async function updateAttempts(
   )
 
   if (error) {
-    throw new Error("No se pudo actualizar la seguridad.")
+    handleDatabaseError(
+      "updateAttempts / biometric_attempt",
+      error,
+      "No se pudo actualizar la seguridad."
+    )
+  }
+
+  if (
+    !data ||
+    typeof data.locked !== "boolean" ||
+    typeof data.attempts !== "number"
+  ) {
+    console.error(
+      "[BIOMETRIC] Invalid security RPC response"
+    )
+
+    throw new Error("Respuesta de seguridad inválida.")
   }
 
   return {
-    locked: Boolean(data.locked),
-    attempts: Number(data.attempts),
+    locked: data.locked,
+    attempts: data.attempts,
     lockedUntil: data.lockedUntil
       ? new Date(data.lockedUntil).getTime()
       : 0,
   }
 }
 
-// Estado actual de la cuenta.
+// ======================================================
+// GET BIOMETRIC STATUS
+// ======================================================
+
 export async function getBiometricStatus() {
   const user = await requireUser()
   const admin = createAdminDb()
 
-  const { count, error } = await admin
+  const { data, error } = await admin
     .from("biometric_credentials")
-    .select("id", { count: "exact", head: true })
+    .select("id")
     .eq("user_id", user.id)
+    .limit(1)
 
   if (error) {
-    throw new Error("No se pudieron consultar las credenciales.")
+    handleDatabaseError(
+      "getBiometricStatus / biometric_credentials",
+      error,
+      "No se pudieron consultar las credenciales."
+    )
   }
 
+  const security = await readSecurity(user.id)
+
   return {
-    registered: (count ?? 0) > 0,
-    ...(await readSecurity(user.id)),
+    registered: (data?.length ?? 0) > 0,
+    ...security,
   }
 }
 
-// Generar opciones para registrar el dispositivo.
+// ======================================================
+// BEGIN REGISTRATION
+// ======================================================
+
 export async function beginRegistration() {
   const user = await requireUser()
 
@@ -176,14 +274,17 @@ export async function beginRegistration() {
     .from("biometric_credentials")
     .select("id, transports")
     .eq("user_id", user.id)
+    .limit(1)
 
   if (error) {
-    throw new Error("Error consultando credenciales.")
+    handleDatabaseError(
+      "beginRegistration",
+      error,
+      "No se pudieron consultar las credenciales."
+    )
   }
 
-  // Esta implementación permite el registro inicial.
-  // Agregar más dispositivos requiere un flujo separado.
-  if (data.length > 0) {
+  if (data?.length) {
     throw new Error("Ya tienes una credencial registrada.")
   }
 
@@ -215,7 +316,10 @@ export async function beginRegistration() {
   return options
 }
 
-// Verificar y guardar la credencial pública.
+// ======================================================
+// FINISH REGISTRATION
+// ======================================================
+
 export async function finishRegistration(
   response: RegistrationResponseJSON
 ) {
@@ -228,15 +332,35 @@ export async function finishRegistration(
     "registration"
   )
 
-  const verification = await verifyRegistrationResponse({
-    response,
-    expectedChallenge: challenge,
-    expectedOrigin: config.origin,
-    expectedRPID: config.rpID,
-    requireUserVerification: true,
-  })
+  const verification = await (async () => {
+    try {
+      return await verifyRegistrationResponse({
+        response,
+        expectedChallenge: challenge,
+        expectedOrigin: config.origin,
+        expectedRPID: config.rpID,
+        requireUserVerification: true,
+      })
+    } catch (error) {
+      console.warn(
+        "[BIOMETRIC] Registration verification failed",
+        {
+          name: error instanceof Error
+            ? error.name
+            : "UnknownError",
+        }
+      )
 
-  if (!verification.verified || !verification.registrationInfo) {
+      return null
+    }
+  })()
+
+  if (
+    !verification?.verified ||
+    !verification.registrationInfo
+  ) {
+    await updateAttempts(user.id, false)
+
     throw new Error("No se pudo verificar la credencial.")
   }
 
@@ -246,16 +370,40 @@ export async function finishRegistration(
     credentialBackedUp,
   } = verification.registrationInfo
 
+  await assertUnlocked(user.id)
+
   const admin = createAdminDb()
+
+  // Comprobar nuevamente que no exista una credencial.
+  const { data: existing, error: existingError } =
+    await admin
+      .from("biometric_credentials")
+      .select("id")
+      .eq("user_id", user.id)
+      .limit(1)
+
+  if (existingError) {
+    handleDatabaseError(
+      "finishRegistration / existing credentials",
+      existingError,
+      "No se pudo comprobar la credencial."
+    )
+  }
+
+  if (existing?.length) {
+    throw new Error("Ya tienes una credencial registrada.")
+  }
 
   const { error } = await admin
     .from("biometric_credentials")
     .insert({
       id: credential.id,
       user_id: user.id,
+
       public_key: Buffer
         .from(credential.publicKey)
         .toString("base64url"),
+
       counter: credential.counter,
       transports: credential.transports ?? [],
       device_type: credentialDeviceType,
@@ -263,13 +411,24 @@ export async function finishRegistration(
     })
 
   if (error) {
-    throw new Error("No se pudo guardar la credencial.")
+    handleDatabaseError(
+      "finishRegistration / insert credential",
+      error,
+      "No se pudo guardar la credencial."
+    )
   }
+
+  console.info(
+    "[BIOMETRIC] Credential registered successfully"
+  )
 
   return { success: true }
 }
 
-// Generar desafío para una autenticación posterior.
+// ======================================================
+// BEGIN AUTHENTICATION
+// ======================================================
+
 export async function beginAuthentication() {
   const user = await requireUser()
 
@@ -282,7 +441,15 @@ export async function beginAuthentication() {
     .select("id, transports")
     .eq("user_id", user.id)
 
-  if (error || !data?.length) {
+  if (error) {
+    handleDatabaseError(
+      "beginAuthentication",
+      error,
+      "No se pudieron consultar las credenciales."
+    )
+  }
+
+  if (!data?.length) {
     throw new Error("No tienes credenciales registradas.")
   }
 
@@ -308,7 +475,10 @@ export async function beginAuthentication() {
   return options
 }
 
-// Verificar criptográficamente la autenticación.
+// ======================================================
+// FINISH AUTHENTICATION
+// ======================================================
+
 export async function finishAuthentication(
   response: AuthenticationResponseJSON
 ) {
@@ -325,13 +495,17 @@ export async function finishAuthentication(
 
   const { data: credential, error } = await admin
     .from("biometric_credentials")
-    .select("*")
+    .select("id, public_key, counter, transports")
     .eq("id", response.id)
     .eq("user_id", user.id)
     .maybeSingle()
 
   if (error) {
-    throw new Error("Error consultando la credencial.")
+    handleDatabaseError(
+      "finishAuthentication / read credential",
+      error,
+      "No se pudo consultar la credencial."
+    )
   }
 
   if (!credential) {
@@ -341,62 +515,93 @@ export async function finishAuthentication(
     }
   }
 
-  let newCounter: number
-
-  try {
-    const verification =
-      await verifyAuthenticationResponse({
+  const verification = await (async () => {
+    try {
+      return await verifyAuthenticationResponse({
         response,
+
         expectedChallenge: challenge,
         expectedOrigin: config.origin,
         expectedRPID: config.rpID,
 
         credential: {
           id: credential.id,
+
           publicKey: new Uint8Array(
-            Buffer.from(credential.public_key, "base64url")
+            Buffer.from(
+              credential.public_key,
+              "base64url"
+            )
           ),
+
           counter: Number(credential.counter),
+
           transports:
             credential.transports as AuthenticatorTransportFuture[],
         },
 
         requireUserVerification: true,
       })
+    } catch (error) {
+      console.warn(
+        "[BIOMETRIC] Authentication verification failed",
+        {
+          name: error instanceof Error
+            ? error.name
+            : "UnknownError",
+        }
+      )
 
-    if (!verification.verified) {
-      return {
-        success: false,
-        ...(await updateAttempts(user.id, false)),
-      }
+      return null
     }
+  })()
 
-    newCounter = verification.authenticationInfo.newCounter
-
-  } catch {
+  if (!verification?.verified) {
     return {
       success: false,
       ...(await updateAttempts(user.id, false)),
     }
   }
 
-  const { data: updated, error: updateError } = await admin
-    .from("biometric_credentials")
-    .update({
-      counter: newCounter,
-      last_used_at: new Date().toISOString(),
-    })
-    .eq("id", credential.id)
-    .eq("user_id", user.id)
-    .eq("counter", credential.counter)
-    .select("id")
-    .maybeSingle()
+  const newCounter =
+    verification.authenticationInfo.newCounter
 
-  if (updateError || !updated) {
-    throw new Error("No se pudo actualizar la credencial.")
+  await assertUnlocked(user.id)
+
+  const { data: updated, error: updateError } =
+    await admin
+      .from("biometric_credentials")
+      .update({
+        counter: newCounter,
+        last_used_at: new Date().toISOString(),
+      })
+      .eq("id", credential.id)
+      .eq("user_id", user.id)
+      .eq("counter", credential.counter)
+      .select("id")
+      .maybeSingle()
+
+  if (updateError) {
+    handleDatabaseError(
+      "finishAuthentication / update credential",
+      updateError,
+      "No se pudo actualizar la credencial."
+    )
+  }
+
+  if (!updated) {
+    throw new Error(
+      "La credencial fue modificada durante la operación."
+    )
   }
 
   const security = await updateAttempts(user.id, true)
+
+  if (!security.locked) {
+    console.info(
+      "[BIOMETRIC] Authentication completed successfully"
+    )
+  }
 
   return {
     success: !security.locked,
@@ -404,8 +609,10 @@ export async function finishAuthentication(
   }
 }
 
-// Registrar una operación WebAuthn cancelada o rechazada.
-// Solo contabiliza si existe un desafío pendiente válido.
+// ======================================================
+// REPORT FAILED ATTEMPT
+// ======================================================
+
 export async function reportBiometricFailure(
   purpose: Purpose
 ) {
@@ -419,6 +626,7 @@ export async function reportBiometricFailure(
   }
 
   await assertUnlocked(user.id)
+
   await consumeChallenge(user.id, purpose)
 
   return updateAttempts(user.id, false)
