@@ -1,5 +1,6 @@
 
 import Image from "next/image"
+import { cookies } from "next/headers"
 import { Suspense } from "react"
 import {
   ArrowRight,
@@ -362,10 +363,23 @@ function Countdown() {
 // ─── Estado de asistencia ────────────────────────────
 
 async function AttendanceConfirmation() {
-  const confirmed = await obtenerEstadoAsistencia()
+  const [confirmed, cookieStore] = await Promise.all([
+    obtenerEstadoAsistencia(),
+    cookies(),
+  ])
+
+  const deviceConsent =
+    cookieStore.get("ms_device_consent")?.value === "true"
+
+  const locationConsent =
+    cookieStore.get("ms_location_consent")?.value === "true"
 
   return (
-    <AttendanceButton initialConfirmed={confirmed} />
+    <AttendanceButton
+      initialConfirmed={confirmed}
+      deviceConsent={deviceConsent}
+      locationConsent={locationConsent}
+    />
   )
 }
 

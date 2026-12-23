@@ -1,7 +1,7 @@
-
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
+
 import {
   ArrowRight,
   Check,
@@ -10,24 +10,49 @@ import {
 } from "lucide-react"
 
 import { confirmarAsistencia } from "@/lib/asistencia-actions"
+import { getAttendanceDevice } from "@/lib/attendance-device-client"
+import { getAuthorizedAttendanceLocation } from "@/lib/attendance-location-client"
+
+type AttendanceButtonProps = {
+  initialConfirmed?: boolean
+  deviceConsent?: boolean
+  locationConsent?: boolean
+}
 
 export default function AttendanceButton({
   initialConfirmed = false,
-}: {
-  initialConfirmed?: boolean
-}) {
+  deviceConsent = true,
+  locationConsent = true,
+}: AttendanceButtonProps) {
   const [confirmed, setConfirmed] = useState(initialConfirmed)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
+  const submitting = useRef(false)
+
   async function handleConfirm() {
-    if (confirmed || loading) return
+    if (confirmed || submitting.current) return
+
+    submitting.current = true
 
     setLoading(true)
     setError("")
 
     try {
-      const result = await confirmarAsistencia()
+      const [device, location] = await Promise.all([
+        deviceConsent
+          ? getAttendanceDevice().catch(() => null)
+          : Promise.resolve(null),
+
+        locationConsent
+          ? getAuthorizedAttendanceLocation().catch(() => null)
+          : Promise.resolve(null),
+      ])
+
+      const result = await confirmarAsistencia({
+        device,
+        location,
+      })
 
       if (result.ok) {
         setConfirmed(true)
@@ -39,6 +64,7 @@ export default function AttendanceButton({
           : "No fue posible confirmar tu asistencia.",
       )
     } finally {
+      submitting.current = false
       setLoading(false)
     }
   }
@@ -49,6 +75,7 @@ export default function AttendanceButton({
         type="button"
         onClick={handleConfirm}
         disabled={confirmed || loading}
+        aria-busy={loading}
         className={`group flex min-h-14 w-full items-center justify-center gap-3 rounded-sm px-7 py-4 text-sm font-bold tracking-[0.12em] transition-all ${
           confirmed
             ? "bg-emerald-700 text-white"
@@ -56,7 +83,10 @@ export default function AttendanceButton({
         } disabled:cursor-default`}
       >
         {loading ? (
-          <LoaderCircle size={19} className="animate-spin" />
+          <LoaderCircle
+            size={19}
+            className="animate-spin"
+          />
         ) : confirmed ? (
           <Check size={19} />
         ) : (
@@ -75,7 +105,10 @@ export default function AttendanceButton({
           role="status"
           className="mt-4 flex items-start gap-3 rounded-sm border border-emerald-800/20 bg-emerald-50 p-4 text-emerald-950"
         >
-          <ShieldCheck className="mt-0.5 shrink-0" size={21} />
+          <ShieldCheck
+            className="mt-0.5 shrink-0"
+            size={21}
+          />
 
           <div>
             <p className="font-bold">
@@ -83,20 +116,24 @@ export default function AttendanceButton({
             </p>
 
             <p className="mt-1 text-sm leading-6">
-              Ya formas parte de esta noche. ¡Nos vemos en Monte Sion!
+              Ya formas parte de esta noche.
+              ¡Nos vemos en Monte Sion!
             </p>
           </div>
         </div>
       )}
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-700">
+        <p
+          role="alert"
+          className="mt-3 text-sm text-red-700"
+        >
           {error}
         </p>
       )}
 
       <p className="mt-3 text-center text-xs leading-5 text-stone-500">
-        Sin formularios, sin registros y sin datos personales.
+        Sin formularios ni necesidad de crear una cuenta.
       </p>
     </div>
   )
