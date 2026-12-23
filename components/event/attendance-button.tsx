@@ -21,8 +21,8 @@ type AttendanceButtonProps = {
 
 export default function AttendanceButton({
   initialConfirmed = false,
-  deviceConsent = true,
-  locationConsent = true,
+  deviceConsent = false,
+  locationConsent = false,
 }: AttendanceButtonProps) {
   const [confirmed, setConfirmed] = useState(initialConfirmed)
   const [loading, setLoading] = useState(false)
