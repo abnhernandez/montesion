@@ -8,7 +8,7 @@ import {
   ExternalLink,
   ListVideo,
 } from "lucide-react";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireBiometricSession } from "@/lib/biometric/session";
 import { redirect, notFound } from "next/navigation";
 import LessonCompleteButton from "@/components/lesson-complete-button";
 import { connection } from "next/server";
@@ -74,11 +74,9 @@ export default async function LessonPage({ params }: Props) {
   const { churchSlug, courseId, moduleId, lessonId } = await params;
   await connection();
 
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const session = await requireBiometricSession().catch(() => null);
+  if (!session) redirect("/login");
+  const { user, supabase } = session;
 
   const { data: church, error: churchError } = await supabase
     .from("churches")
@@ -95,6 +93,11 @@ export default async function LessonPage({ params }: Props) {
     .eq("status", "published")
     .maybeSingle();
   if (courseError || !course) notFound();
+
+  const { data: enrollment } = await supabase.from("course_enrollments")
+    .select("id").eq("user_id", user.id).eq("course_id", course.id)
+    .in("status", ["active", "completed"]).maybeSingle();
+  if (!enrollment) redirect(`/iglesias/${church.slug}/escuela/${course.id}`);
 
   const { data: module, error: moduleError } = await supabase
     .from("course_modules")
@@ -260,7 +263,6 @@ export default async function LessonPage({ params }: Props) {
               <div className="mt-5 max-w-sm">
                 <LessonCompleteButton
                   lessonId={lesson.id}
-                  returnPath={lessonUrl(lesson.id)}
                   initialCompleted={isCompleted}
                 />
               </div>

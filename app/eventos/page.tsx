@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { createAdminDb } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = {
   title: "Eventos | Monte Sion Atzompa",
@@ -49,7 +49,8 @@ function formatearFecha(fecha: string) {
 export default async function EventosPage() {
   await connection();
 
-  const { data, error } = await supabase
+  const db = createAdminDb();
+  const { data, error } = await db
     .from("eventos")
     .select(
       "id, titulo, descripcion, lugar, fecha_inicio, fecha_fin, imagen_url"
@@ -67,7 +68,7 @@ export default async function EventosPage() {
   let oradoresData: OradorInvitado[] = [];
 
   if (eventoIds.length > 0) {
-    const { data, error: oradoresError } = await supabase
+    const { data, error: oradoresError } = await db
       .from("oradores_invitados")
       .select("id, nombre, descripcion, evento_id")
       .eq("activo", true)
@@ -120,7 +121,11 @@ export default async function EventosPage() {
         <p className="mb-8 ml-auto max-w-xs text-right text-xs leading-relaxed text-neutral-500">
           Descubre nuestras próximas actividades, reuniones y momentos especiales como congregación.
         </p>
-        {eventos.length > 0 ? (
+        {error ? (
+          <p role="alert" className="border border-black/10 bg-white/50 px-6 py-12 text-center">
+            No pudimos cargar los eventos. Intenta de nuevo en unos minutos.
+          </p>
+        ) : eventos.length > 0 ? (
           <div className="space-y-12 md:space-y-16">
             {eventosConOradores.map((evento) => {
               const palabrasTitulo = evento.titulo.trim().split(/\s+/);

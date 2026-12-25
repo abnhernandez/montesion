@@ -29,9 +29,9 @@ export function getPositionFromWatch(
     let watchId: number | null = null
     let settled = false
 
-    const finish = (
-      callback: (value: any) => void,
-      value: any,
+    const finish = <T>(
+      callback: (value: T) => void,
+      value: T,
     ) => {
       if (settled) return
 

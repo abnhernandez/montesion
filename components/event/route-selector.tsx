@@ -1,25 +1,24 @@
 
 "use client"
 
-import { useId, useRef, useState } from "react"
+import { useId, useState } from "react"
 
 import {
   CarFront,
   Bike,
   Footprints,
   BusFront,
-  Navigation,
-  ArrowRight,
-  LoaderCircle,
   Check,
-  AlertCircle,
   type LucideIcon,
 } from "lucide-react"
 
 import {
-  openRouteToChurch,
+  openDestinationOnlyRoute, getCurrentLocation, openSavedRoute,
   type TravelMode,
 } from "@/lib/rutas-client"
+
+import { prepareLocation, finishLocation } from "@/lib/rutas-actions"
+import BiometricConfirmButton from "../biometric-confirm-button"
 
 const transports = [
   {
@@ -53,37 +52,6 @@ export default function RouteSelector() {
 
   const [mode, setMode] = useState<TravelMode>("driving")
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
-
-  const pending = useRef(false)
-
-  async function handleNavigation() {
-    if (pending.current) return
-
-    pending.current = true
-    setLoading(true)
-    setError("")
-
-    try {
-      const result = await openRouteToChurch({
-        travelMode: mode,
-        saveUserLocation: true,
-        accuracyThresholdMeters: 500,
-      })
-
-      if (result.errorMessage) {
-        setError(result.errorMessage)
-      }
-    } catch {
-      setError(
-        "No pudimos obtener tu ubicación. Inténtalo nuevamente."
-      )
-    } finally {
-      pending.current = false
-      setLoading(false)
-    }
-  }
-
   return (
     <div className="w-full min-w-0 space-y-5">
 
@@ -149,7 +117,6 @@ export default function RouteSelector() {
                   checked={selected}
                   onChange={() => {
                     setMode(id)
-                    setError("")
                   }}
                   className="sr-only"
                 />
@@ -170,11 +137,7 @@ export default function RouteSelector() {
                 />
 
                 <span
-                  className="
-                    min-w-0 flex-1 break-words
-                    text-xs font-medium leading-snug
-                    sm:text-[13px]
-                  "
+                  className="min-w-0 flex-1 break-words text-xs font-medium leading-snug sm:text-[13px]"
                 >
                   {label}
                 </span>
@@ -196,110 +159,22 @@ export default function RouteSelector() {
         </div>
       </fieldset>
 
-      {/* Única acción de navegación */}
-      <button
-        type="button"
-        onClick={handleNavigation}
-        disabled={loading}
-        aria-busy={loading}
-        className="
-          group relative grid min-h-[52px] w-full
-          grid-cols-[20px_minmax(0,1fr)_20px]
-          items-center gap-3
-
-          rounded-lg border border-transparent
-          bg-[#29241e] px-4 py-3.5
-          text-sm font-medium text-[#f6f1e9]
-
-          shadow-sm shadow-stone-900/10
-
-          transition-[background-color,box-shadow,border-color]
-          duration-200 ease-out
-
-          enabled:hover:bg-[#3b332a]
-          enabled:hover:shadow-md
-          enabled:active:bg-[#211c17]
-
-          focus-visible:outline-none
-          focus-visible:ring-2
-          focus-visible:ring-stone-500
-          focus-visible:ring-offset-2
-          focus-visible:ring-offset-[#f4f0e8]
-
-          disabled:cursor-wait
-          disabled:opacity-75
-
-          motion-reduce:transition-none
-        "
-      >
-        {loading ? (
-          <LoaderCircle
-            size={19}
-            strokeWidth={1.7}
-            className="motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-        ) : (
-          <Navigation
-            size={19}
-            strokeWidth={1.7}
-            aria-hidden="true"
-          />
-        )}
-
-        <span className="text-center leading-snug">
-          {loading ? "Preparando tu ruta…" : "Cómo llegar"}
-        </span>
-
-        <ArrowRight
-          size={18}
-          strokeWidth={1.7}
-          aria-hidden="true"
-          className={`
-            transition-[transform,opacity]
-            duration-200 ease-out
-            motion-reduce:transition-none
-            ${
-              loading
-                ? "opacity-0"
-                : `
-                  opacity-80
-                  group-hover:opacity-100
-                  motion-safe:group-hover:translate-x-0.5
-                `
-            }
-          `}
-        />
+      <button type="button" disabled={loading} onClick={() => openDestinationOnlyRoute(mode)}
+        className="w-full rounded-lg bg-[#29241e] p-4 text-sm font-medium text-[#f6f1e9]">
+        Cómo llegar sin guardar ubicación
       </button>
-
-      {/* Estado accesible */}
-      <span role="status" className="sr-only">
-        {loading ? "Obteniendo ubicación y preparando ruta." : ""}
-      </span>
-
-      {/* Feedback de error */}
-      {error && (
-        <div
-          role="alert"
-          className="
-            flex items-start gap-2.5
-            rounded-lg border border-red-900/10
-            bg-red-900/[0.035]
-            px-3.5 py-3
-            text-xs leading-relaxed text-red-800
-          "
-        >
-          <AlertCircle
-            size={16}
-            strokeWidth={1.7}
-            className="mt-0.5 shrink-0"
-            aria-hidden="true"
-          />
-
-          <p>{error}</p>
-        </div>
-      )}
-
+      <BiometricConfirmButton label="Guardar mi ubicación y abrir la ruta"
+        className="w-full border border-stone-500 text-stone-800"
+        onBusy={setLoading}
+        prepare={async () => {
+          const position = await getCurrentLocation()
+          if (!position) return { ok: false, message: "Permite el acceso a tu ubicación o abre la ruta sin guardar." }
+          const { latitude, longitude, accuracy } = position.coords
+          return prepareLocation(latitude, longitude, accuracy)
+        }}
+        finish={finishLocation}
+        onSuccess={origin => openSavedRoute(mode, origin)}
+      />
     </div>
   )
 }

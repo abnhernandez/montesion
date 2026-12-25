@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import Image from "next/image";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { MessageSquareQuote, Plus, Search, Star, Eye, EyeOff, Pencil, Trash2, X, Loader2, AlertTriangle, ExternalLink } from "lucide-react";
-import { guardarResena, eliminarResena, cambiarVisibilidadResena } from "@/lib/resenasAdmin";
+import { MessageSquareQuote, Plus, Search, Star, Pencil, Trash2, X, AlertTriangle, ExternalLink } from "lucide-react";
+import AdminConfirmButton from "./admin-confirm-button";
 
 export type ResenaAdmin = {
   id: string; autor: string; comentario: string | null; calificacion: number | null;
@@ -34,7 +35,7 @@ export default function ResenasDashboard({ resenas, error }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [borrando, setBorrando] = useState<ResenaAdmin | null>(null);
   const [mensaje, setMensaje] = useState("");
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const [visibleFormulario, setVisibleFormulario] = useState(true);
 
   const visibles = resenas.filter((r) => r.visible).length;
@@ -51,36 +52,12 @@ export default function ResenasDashboard({ resenas, error }: Props) {
     setAbierto(true);
   }
 
-  function guardar(formData: FormData) {
-    formData.set("visible", String(visibleFormulario));
-    startTransition(async () => {
-      const result = await guardarResena(formData);
-      if (!result.ok) { setMensaje(result.error ?? "No se pudo guardar."); return; }
-      setAbierto(false);
-      setEditando(null);
-      setMensaje("");
-      router.refresh();
-    });
-  }
-
-  function visibilidad(r: ResenaAdmin) {
+  function saved() {
+    setAbierto(false);
+    setEditando(null);
+    setBorrando(null);
     setMensaje("");
-    startTransition(async () => {
-      const result = await cambiarVisibilidadResena(r.id, !r.visible);
-      if (!result.ok) setMensaje(result.error ?? "No se pudo actualizar la visibilidad.");
-      else router.refresh();
-    });
-  }
-
-  function eliminar() {
-    if (!borrando) return;
-    startTransition(async () => {
-      const result = await eliminarResena(borrando.id);
-      if (!result.ok) { setMensaje(result.error ?? "No se pudo eliminar."); setBorrando(null); return; }
-      setBorrando(null);
-      setMensaje("");
-      router.refresh();
-    });
+    router.refresh();
   }
 
   return (
@@ -115,7 +92,7 @@ export default function ResenasDashboard({ resenas, error }: Props) {
             {filtradas.map((r) => (
               <article key={r.id} className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 items-start gap-4">
-                  {r.avatar_url ? <img src={r.avatar_url} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" /> : <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#F5BE52]/10 font-bold text-[#F5BE52]">{r.autor.slice(0, 1).toUpperCase()}</div>}
+                  {r.avatar_url ? <Image unoptimized width={48} height={48} src={r.avatar_url} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" /> : <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#F5BE52]/10 font-bold text-[#F5BE52]">{r.autor.slice(0, 1).toUpperCase()}</div>}
                   <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{r.autor}</h3><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${r.visible ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-400"}`}>{r.visible ? "Visible" : "Oculta"}</span></div>
                     <div className="mt-1 flex items-center gap-2 text-xs text-neutral-400"><span>{r.fuente}</span><span>· Orden {r.orden}</span>{r.calificacion !== null && <span className="flex items-center gap-1 text-[#F5BE52]"><Star size={12} fill="currentColor" /> {r.calificacion}/5</span>}{r.fecha_relativa && <span>· {r.fecha_relativa}</span>}</div>
                     {r.comentario && <p className="mt-2 line-clamp-3 max-w-2xl text-sm leading-relaxed text-neutral-300">{r.comentario}</p>}
@@ -123,7 +100,7 @@ export default function ResenasDashboard({ resenas, error }: Props) {
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  <button disabled={pending} onClick={() => visibilidad(r)} className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/10">{r.visible ? <EyeOff size={15}/> : <Eye size={15}/>} {r.visible ? "Ocultar" : "Mostrar"}</button>
+                  <AdminConfirmButton operation="admin.review.visibility" label={r.visible ? "Ocultar" : "Mostrar"} data={{ id: r.id, visible: String(!r.visible) }} onBusy={setPending} onSuccess={saved} />
                   <button disabled={pending} onClick={() => abrir(r)} className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/10"><Pencil size={15}/> Editar</button>
                   <button disabled={pending} onClick={() => { setMensaje(""); setBorrando(r); }} className="flex items-center gap-2 rounded-lg border border-red-500/20 px-3 py-2 text-xs text-red-300 hover:bg-red-500/10"><Trash2 size={15}/> Eliminar</button>
                 </div>
@@ -136,7 +113,7 @@ export default function ResenasDashboard({ resenas, error }: Props) {
       {abierto && editando && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget && !pending) setAbierto(false); }}>
         <div role="dialog" aria-modal="true" aria-labelledby="resena-modal-title" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-[#121212] shadow-2xl">
           <div className="sticky top-0 flex items-center justify-between border-b border-white/10 bg-[#121212] p-5"><div><p className="text-[10px] font-bold tracking-[.2em] text-[#F5BE52]">MONTE SION · ADMIN</p><h2 id="resena-modal-title" className="mt-1 text-xl font-black">{editando.id ? "Editar reseña" : "Nueva reseña"}</h2></div><button aria-label="Cerrar" disabled={pending} onClick={() => setAbierto(false)}><X size={22}/></button></div>
-          <form action={guardar} className="space-y-5 p-5 sm:p-6">
+          <form onSubmit={(e) => e.preventDefault()} className="space-y-5 p-5 sm:p-6">
             <input type="hidden" name="id" value={editando.id}/>
             <div><label className={label} htmlFor="resena-autor">Autor *</label><input id="resena-autor" name="autor" required maxLength={160} defaultValue={editando.autor} className={field}/></div>
             <div><label className={label} htmlFor="resena-comentario">Comentario</label><textarea id="resena-comentario" name="comentario" rows={4} maxLength={5000} defaultValue={editando.comentario ?? ""} className={field}/></div>
@@ -147,12 +124,12 @@ export default function ResenasDashboard({ resenas, error }: Props) {
             <div><label className={label} htmlFor="resena-avatar">URL de fotografía/avatar</label><input id="resena-avatar" name="avatar_url" type="url" placeholder="https://..." defaultValue={editando.avatar_url ?? ""} className={field}/></div>
             <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-4 text-sm"><input type="checkbox" checked={visibleFormulario} onChange={(e) => setVisibleFormulario(e.target.checked)} className="accent-[#F5BE52]"/> Mostrar esta reseña en la página pública</label>
             {mensaje && <p role="alert" className="text-sm text-red-300">{mensaje}</p>}
-            <div className="flex justify-end gap-3 border-t border-white/10 pt-5"><button type="button" disabled={pending} onClick={() => setAbierto(false)} className="rounded-xl border border-white/10 px-5 py-3 text-sm">Cancelar</button><button type="submit" disabled={pending} className="flex items-center gap-2 rounded-xl bg-[#F5BE52] px-5 py-3 text-sm font-bold text-black disabled:opacity-50">{pending && <Loader2 size={16} className="animate-spin"/>} {pending ? "Guardando..." : "Guardar reseña"}</button></div>
+            <div className="flex justify-end gap-3 border-t border-white/10 pt-5"><button type="button" disabled={pending} onClick={() => setAbierto(false)} className="rounded-xl border border-white/10 px-5 py-3 text-sm">Cancelar</button><AdminConfirmButton operation="admin.review.save" label="Guardar reseña" data={{ visible: String(visibleFormulario) }} onBusy={setPending} onSuccess={saved} /></div>
           </form>
         </div>
       </div>}
 
-      {borrando && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4"><div role="alertdialog" aria-modal="true" aria-labelledby="resena-borrar-title" className="w-full max-w-md rounded-2xl border border-red-500/20 bg-[#151515] p-6"><AlertTriangle className="mb-4 text-red-400" size={28}/><h2 id="resena-borrar-title" className="text-xl font-bold">¿Eliminar reseña?</h2><p className="mt-3 text-sm text-neutral-400">Se eliminará definitivamente la reseña de <strong className="text-white">{borrando.autor}</strong>. Esta acción no se puede deshacer.</p><div className="mt-6 flex justify-end gap-3"><button disabled={pending} onClick={() => setBorrando(null)} className="rounded-xl border border-white/10 px-4 py-3 text-sm">Cancelar</button><button disabled={pending} onClick={eliminar} className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{pending && <Loader2 size={16} className="animate-spin"/>} Eliminar</button></div></div></div>}
+      {borrando && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4"><div role="alertdialog" aria-modal="true" aria-labelledby="resena-borrar-title" className="w-full max-w-md rounded-2xl border border-red-500/20 bg-[#151515] p-6"><AlertTriangle className="mb-4 text-red-400" size={28}/><h2 id="resena-borrar-title" className="text-xl font-bold">¿Eliminar reseña?</h2><p className="mt-3 text-sm text-neutral-400">Se eliminará definitivamente la reseña de <strong className="text-white">{borrando.autor}</strong>. Esta acción no se puede deshacer.</p><div className="mt-6 flex justify-end gap-3"><button disabled={pending} onClick={() => setBorrando(null)} className="rounded-xl border border-white/10 px-4 py-3 text-sm">Cancelar</button><AdminConfirmButton operation="admin.review.delete" label="Eliminar" data={{ id: borrando.id }} onBusy={setPending} onSuccess={saved} /></div></div></div>}
     </div>
   );
 }

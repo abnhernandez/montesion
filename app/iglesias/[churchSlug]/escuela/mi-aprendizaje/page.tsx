@@ -1,7 +1,7 @@
 
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, GraduationCap } from "lucide-react";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireBiometricSession } from "@/lib/biometric/session";
 import { redirect, notFound } from "next/navigation";
 import { connection } from "next/server";
 
@@ -18,16 +18,9 @@ export default async function MyLearningPage({ params }: Props) {
 
   await connection();
 
-  const supabase = await createSupabaseServerClient();
-
-  // 1. Verificar sesión
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
+  const session = await requireBiometricSession().catch(() => null);
+  if (!session) redirect("/login");
+  const { user, supabase } = session;
 
   // 2. Buscar iglesia
   const { data: church, error: churchError } = await supabase
@@ -117,13 +110,13 @@ export default async function MyLearningPage({ params }: Props) {
   // 7. Calcular progreso por curso en una sola pasada
   const counts = new Map<string, { total: number; completed: number }>();
   for (const lesson of lessons) {
-    const module = Array.isArray(lesson.course_modules)
+    const lessonModule = Array.isArray(lesson.course_modules)
       ? lesson.course_modules[0] : lesson.course_modules;
-    if (!module) continue;
-    const count = counts.get(module.course_id) ?? { total: 0, completed: 0 };
+    if (!lessonModule) continue;
+    const count = counts.get(lessonModule.course_id) ?? { total: 0, completed: 0 };
     count.total++;
     if (completedIds.has(lesson.id)) count.completed++;
-    counts.set(module.course_id, count);
+    counts.set(lessonModule.course_id, count);
   }
   const courseProgress = (courses ?? []).map((course) => {
     const count = counts.get(course.id) ?? { total: 0, completed: 0 };

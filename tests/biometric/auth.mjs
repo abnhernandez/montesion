@@ -1,0 +1,155 @@
+import assert from "node:assert/strict"
+import { randomBytes } from "node:crypto"
+
+// No se inicia ninguna sesión externa. Se comprueban las acciones reales y la
+// firma de SimpleWebAuthn usando transportes de Auth y cookies en memoria.
+export async function testAuth({ loadServer, user, session, cred, cose, proof, rpID, origin }) {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = origin
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "local"
+  process.env.BIOMETRIC_RECOVERY_SECRET = randomBytes(32).toString("hex")
+  const email = "ana@test.invalid"
+  const account = { id:user, email, email_confirmed_at:new Date().toISOString() }
+  const claims = { sub:user, session_id:session, amr:[{method:"password"}] }
+  const signedIn = { data: {user:account, session:{access_token:"local-only"}} }
+  let granted = false
+  let registered = false
+  let reset = false
+  let challenge
+  let recovery
+  let cookie
+  let signups=0
+  let registrationError=null
+  let passwordError=null
+  const auth = {
+    signUp:async()=>{signups++;return {data:{session:null},error:registrationError}},
+    signInWithPassword:async()=>passwordError?{data:{user:null,session:null},error:passwordError}:signedIn,
+    verifyOtp:async()=>signedIn,
+    getClaims:async()=>({data:{claims}}),
+    getUser:async()=>({data:{user:account}}),
+    signOut:async()=>({error:null}),
+    resetPasswordForEmail:async()=>({error:null}),
+    admin:{
+      getUserById:async()=>({data:{user:account}}),
+      updateUserById:async(id,changes)=>{
+        assert.equal(id,user)
+        assert.equal(changes.password,"new-password")
+        reset=true
+        return {error:null}
+      },
+    },
+  }
+  const db = {
+    auth,
+    from(table) {
+      const row = () => {
+        switch(table) {
+        case "biometric_credentials":return {id:cred,public_key:cose,counter:0,transports:[]}
+        case "biometric_password_recoveries":return {...recovery}
+        case "biometric_challenges":return {challenge}
+        case "biometric_security":return {failed_attempts:0,locked_until:null}
+        default:return null
+        }
+      }
+      return {
+        select(){return this}, eq(){return this}, gt(){return this}, neq(){return this},
+        delete(){return this}, maybeSingle(){return {data:row()}},
+        limit(){return {data:registered?[row()]:[]}},
+        update(fields){Object.assign(recovery,fields);return this},
+        upsert(fields){
+          if(table==="biometric_enrollment_grants")granted=fields.user_id===user&&fields.session_id===session
+          if(table==="biometric_challenges")challenge=fields.challenge
+          return {error:null}
+        },
+        then(resolve){resolve({data:[row()]})},
+      }
+    },
+    async rpc(name,args) {
+      switch(name){
+      case "biometric_recovery_start":
+        recovery={...args,token_hash:args.p_token_hash,email,state:"email",expires_at:new Date(Date.now()+60000).toISOString()}
+        return {data:true}
+      case "biometric_recovery_reserve_email":return {data:email}
+      case "biometric_finalize_password_recovery":
+      case "biometric_finalize_authentication":
+        assert.equal(args.p_credential_id,cred)
+        return {data:{locked:false,attempts:0}}
+      default:throw Error("Unexpected RPC "+name)
+      }
+    },
+  }
+  const mocks = {
+    "@/lib/supabase/admin":{createAdminDb:()=>db},
+    "@/lib/supabase/server":{createSupabaseServerClient:async()=>db},
+    "@/lib/biometric/config":{BIOMETRIC_CONFIG:{rpID,origin,challengeDuration:120000}},
+    "@supabase/supabase-js":{createClient:()=>db},
+    "next/headers":{cookies:async()=>({set:(_name,value)=>{cookie=value},get:()=>({value:cookie})})},
+  }
+  mocks["@/lib/biometric/session"]=loadServer("lib/biometric/session.ts",mocks)
+  const login=loadServer("lib/login-actions.ts",mocks)
+  const registration=loadServer("lib/register-actions.ts",mocks)
+  const biometric=loadServer("lib/biometric.ts",mocks)
+  const recoveryActions=loadServer("lib/password-recovery-actions.ts",mocks)
+  const form=new FormData()
+  for(const [key,value] of Object.entries({name:"Ana",email,password:"new-password",confirmPassword:"new-password",code:"123456"}))
+    form.set(key,value)
+  const originalFetch=globalThis.fetch
+  const originalWarn=console.warn
+  const logs=[]
+  try {
+    console.warn=(...args)=>logs.push(args)
+    const settings={disable_signup:true,mailer_autoconfirm:true,external:{email:true}}
+    globalThis.fetch=async(url,options)=>{
+      assert.equal(url,origin+"/auth/v1/settings")
+      assert.equal(options.cache,"no-store")
+      assert.deepEqual(options.headers,{apikey:"local"})
+      return Response.json(settings)
+    }
+    assert.match((await registration.registerAccount(form)).message,/registro de miembros está cerrado/)
+    assert((await login.signInWithCredentials(form)).requiresBiometric)
+    settings.disable_signup=false
+    assert.match((await registration.registerAccount(form)).message,/confirmación por correo/)
+    assert.equal(signups,0)
+    settings.mailer_autoconfirm=false
+    registrationError={code:"signup_disabled",status:422}
+    assert.match((await registration.registerAccount(form)).message,/registro de miembros está cerrado/)
+    registrationError=null
+    assert((await registration.registerAccount(form)).success)
+    assert.equal(signups,2)
+    for(const [code,status,expected] of [
+      ["invalid_credentials",400,/correo y la contraseña/],["email_not_confirmed",400,/confirmar tu correo/],
+      ["over_request_rate_limit",429,/Demasiados/],["unexpected_failure",500,/servicio de acceso/],
+    ]){
+      passwordError={code,status,message:email+" new-password"}
+      const failed=await login.signInWithCredentials(form)
+      assert.equal(failed.success,false)
+      assert.match(failed.message,expected)
+      assert.deepEqual(logs.at(-1),["[AUTH] member_login",{status,code}])
+    }
+    assert(!JSON.stringify(logs).includes(email))
+    assert(!JSON.stringify(logs).includes("new-password"))
+  } finally {
+    passwordError=null
+    globalThis.fetch=originalFetch
+    console.warn=originalWarn
+  }
+  console.log("PASS existing member access with closed registration, signup settings, login diagnostics and log privacy")
+  assert.equal((await registration.confirmRegistration(form)).next,"enroll")
+  assert(granted)
+  registered=true
+  assert((await login.signInWithCredentials(form)).requiresBiometric)
+  const options=await biometric.beginAuthentication()
+  assert((await biometric.finishAuthentication(proof({options}).response)).success)
+  assert((await recoveryActions.requestPasswordRecovery(form)).success)
+  assert((await recoveryActions.confirmPasswordRecoveryEmail(form)).success)
+  const recoveryOptions=await recoveryActions.beginPasswordReset(form)
+  const response=proof({options:recoveryOptions}).response
+  form.set("password","another-password")
+  form.set("confirmPassword","another-password")
+  assert.equal((await recoveryActions.finishPasswordReset(response,form)).success,false)
+  assert(!reset)
+  form.set("password","new-password")
+  form.set("confirmPassword","new-password")
+  assert((await recoveryActions.finishPasswordReset(response,form)).success)
+  assert(reset)
+  console.log("PASS signup, OTP grant, password login, WebAuthn login, recovery and password binding (mock Auth)")
+}

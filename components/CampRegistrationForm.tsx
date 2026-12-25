@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useActionState,
   useEffect,
   useRef,
   useState,
@@ -9,10 +8,12 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "react";
+import BiometricConfirmButton from "./biometric-confirm-button";
 import CampTicketCard from "@/components/CampTicketCard";
 import { CAMP_EVENT } from "@/lib/constants";
 import {
-  registerCampParticipant,
+  prepareCampRegistration,
+  finishCampRegistration,
   type CampRegistrationResponse,
 } from "@/lib/camp-actions";
 import { guardianRelationships } from "@/lib/types";
@@ -129,10 +130,8 @@ function GuardianSignature() {
 
 export default function CampRegistrationForm() {
   const formRef = useRef<HTMLFormElement>(null);
-  const [response, formAction, pending] = useActionState(
-    registerCampParticipant,
-    initialState
-  );
+  const [response, setResponse] = useState<CampRegistrationResponse | null>(initialState);
+  const [pending, setPending] = useState(false);
   const [birthDate, setBirthDate] = useState("");
   const ageAtCamp = birthDate ? getAgeAtCamp(birthDate) : null;
   const isMinor = ageAtCamp !== null && ageAtCamp >= 0 && ageAtCamp < 18;
@@ -299,7 +298,7 @@ export default function CampRegistrationForm() {
   return (
     <form
       ref={formRef}
-      action={formAction}
+      onSubmit={event => event.preventDefault()}
       onChange={saveDraft}
       className="space-y-6"
     >
@@ -654,13 +653,21 @@ export default function CampRegistrationForm() {
           >
             Borrar progreso
           </button>
-          <button
-            type="submit"
+          <BiometricConfirmButton
+            label="Continuar"
             disabled={pending || !draftReady}
-            className="rounded-full bg-[#d9b65d] px-6 py-4 text-sm font-semibold text-[#102116] transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60"
-          >
-            {pending ? "Enviando registro..." : "Continuar"}
-          </button>
+            onBusy={setPending}
+            prepare={async () => {
+              const form = formRef.current
+              if (!form?.reportValidity()) return {ok: false, message:"Revisa los campos obligatorios."}
+              const result = await prepareCampRegistration(new FormData(form))
+              setResponse(result.ok ? null : {success:false, message:result.message, issues:result.issues})
+              return result
+            }}
+            finish={finishCampRegistration}
+            onSuccess={setResponse}
+            className="rounded-full bg-[#d9b65d] px-6 py-4 text-sm font-semibold text-[#102116]"
+          />
         </div>
       </div>
     </form>

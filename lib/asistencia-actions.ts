@@ -1,10 +1,12 @@
 "use server"
 
-import { createClient } from "@supabase/supabase-js"
+import { createAdminDb } from "@/lib/supabase/admin"
+import { prepareOperation, finishOperation } from "@/lib/biometric/operations"
+import type { Assertion } from "@/lib/biometric/operation-types"
 import { cookies } from "next/headers"
 import { createHash, randomUUID } from "node:crypto"
 
-import { requireStaff } from "@/lib/auth/require-staff"
+
 
 // ─────────────────────────────────────────────
 // CONFIGURACIÓN
@@ -75,24 +77,6 @@ export type AttendanceResult = {
 // SUPABASE ADMIN
 // ─────────────────────────────────────────────
 
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SECRET_KEY
-
-  if (!url || !key) {
-    throw new Error(
-      "Falta configurar la base de datos en el servidor.",
-    )
-  }
-
-  return createClient(url, key, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-      detectSessionInUrl: false,
-    },
-  })
-}
 
 // ─────────────────────────────────────────────
 // TOKEN SECURITY
@@ -207,52 +191,13 @@ function sanitizeMetadata(
 // ADMIN · RESUMEN DE ASISTENCIAS
 // ─────────────────────────────────────────────
 
-export async function obtenerResumenAsistencias():
-  Promise<AttendanceSummary> {
-  await requireStaff()
+export async function prepareAttendanceReport() {
+  // PostgreSQL exige staff o admin tanto al preparar como al consumir la firma.
+  return prepareOperation("attendance.read", async () => ({ payload: { event: EVENT_ID } }))
+}
 
-  const supabase = getSupabaseAdmin()
-
-  const { data, count, error } = await supabase
-    .from(TABLE_NAME)
-    .select(
-      `
-        id,
-        evento_id,
-        device_type,
-        device_brand,
-        device_model,
-        operating_system,
-        browser,
-        latitude,
-        longitude,
-        location_accuracy,
-        location_captured_at
-      `,
-      {
-        count: "exact",
-      },
-    )
-    .eq("evento_id", EVENT_ID)
-    .order("id", {
-      ascending: true,
-    })
-
-  if (error) {
-    console.error(
-      "[Attendance] Error consultando resumen:",
-      error.message,
-    )
-
-    throw new Error(
-      "No pudimos obtener las asistencias.",
-    )
-  }
-
-  return {
-    total: count ?? 0,
-    registros: (data ?? []) as AttendanceRecord[],
-  }
+export async function finishAttendanceReport(proof: Assertion) {
+  return finishOperation<AttendanceSummary>("attendance.read", proof)
 }
 
 // ─────────────────────────────────────────────
@@ -269,7 +214,7 @@ export async function obtenerEstadoAsistencia():
     return false
   }
 
-  const supabase = getSupabaseAdmin()
+  const supabase = createAdminDb()
 
   const { data, error } = await supabase
     .from(TABLE_NAME)
@@ -310,7 +255,7 @@ export async function confirmarAsistencia(
 
   const tokenHash = hashToken(token)
 
-  const supabase = getSupabaseAdmin()
+  const supabase = createAdminDb()
 
   // Verificar si existe una confirmación anterior.
 

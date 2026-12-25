@@ -17,7 +17,6 @@ import {
   Menu,
   X,
   LogOut,
-  ShieldCheck,
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
@@ -80,7 +79,7 @@ export default function AdminShell({
         : pathname.startsWith(item.href)
     )?.label || "Administración";
 
-  function SidebarContent() {
+  function renderSidebarContent() {
     return (
       <>
         <div
@@ -218,7 +217,7 @@ export default function AdminShell({
           collapsed ? "w-20" : "w-64"
         }`}
       >
-        <SidebarContent />
+        {renderSidebarContent()}
       </aside>
 
       {/* FONDO MENÚ MÓVIL */}
@@ -343,7 +342,7 @@ export default function AdminShell({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <Link href="/perfil" aria-label="Mi perfil y dispositivos" className="flex items-center gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-xs font-semibold text-white">
                 {displayName}
@@ -359,7 +358,7 @@ export default function AdminShell({
                 className="text-[#F5BE52]"
               />
             </div>
-          </div>
+          </Link>
         </header>
 
         <main className="mx-auto w-full max-w-[1600px] p-5 md:p-8 lg:p-10">

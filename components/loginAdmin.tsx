@@ -89,8 +89,8 @@ export default function AdminLogin({
               spellCheck={false}
               placeholder="Nombre de usuario"
               minLength={3}
-              maxLength={32}
-              pattern="[a-z0-9._-]{3,32}"
+              maxLength={40}
+              pattern="[a-z0-9._\-]{3,40}"
               title="Utiliza letras minúsculas, números, puntos, guiones o guiones bajos."
               required
               disabled={pending || state.success}

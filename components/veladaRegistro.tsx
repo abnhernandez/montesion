@@ -1,19 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
-  HeartPulse,
   Info,
   LockKeyhole,
   ShieldCheck,
-  UserRound,
-  UsersRound,
 } from "lucide-react";
-import { registrarVelada } from "@/lib/veladaRegistro";
+import BiometricConfirmButton from "./biometric-confirm-button";
+import { prepararVelada, finalizarVelada } from "@/lib/veladaRegistro";
 import {
   edadExacta,
   validarRegistro,
@@ -72,12 +70,6 @@ const TAMANO_FRAGMENTO_COOKIE = 3000;
 type FuenteRecogida = "tutor" | "contacto1" | "contacto2" | "otra";
 type FuenteTutor = "contacto1" | "contacto2" | "otra";
 
-const pasos = [
-  { nombre: "Tus datos", icon: UserRound },
-  { nombre: "Salud y contactos", icon: HeartPulse },
-  { nombre: "Responsables", icon: UsersRound },
-  { nombre: "Revisar y enviar", icon: ShieldCheck },
-];
 
 const estiloCampo =
   "mt-2 w-full min-h-11 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-medium text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] backdrop-blur-md outline-none transition-all duration-200 placeholder:font-normal placeholder:text-white/50 focus:border-white/40 focus:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/15";
@@ -251,7 +243,7 @@ export default function FormularioVelada({ evento }: { evento: Evento }) {
   const [fuenteTutor, setFuenteTutor] = useState<FuenteTutor>("otra");
   const [sinContactoAlternativo, setSinContactoAlternativo] = useState(false);
   const [aviso, setAviso] = useState("");
-  const [pendiente, iniciar] = useTransition();
+  const [pendiente, setPendiente] = useState(false);
   const [resultado, setResultado] = useState<{
     folio: string;
     menor: boolean;
@@ -261,59 +253,62 @@ export default function FormularioVelada({ evento }: { evento: Evento }) {
   const encabezado = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const cookies = document.cookie.split("; ");
-    const cantidadCookie = cookies.find((item) => item.startsWith(`${COOKIE_PROGRESO}_cantidad=`));
-    const cantidad = Number(cantidadCookie?.split("=")[1] ?? 0);
+    const timer = window.setTimeout(() => {
+      const cookies = document.cookie.split("; ");
+      const cantidadCookie = cookies.find((item) => item.startsWith(`${COOKIE_PROGRESO}_cantidad=`));
+      const cantidad = Number(cantidadCookie?.split("=")[1] ?? 0);
 
-    if (Number.isInteger(cantidad) && cantidad > 0 && cantidad <= 20) {
-      try {
-        const guardado = Array.from({ length: cantidad }, (_, i) =>
-          cookies.find((item) => item.startsWith(`${COOKIE_PROGRESO}_${i}=`))
-            ?.slice(`${COOKIE_PROGRESO}_${i}=`.length) ?? "",
-        ).join("");
-        if (guardado) {
-          const datos = JSON.parse(decodeURIComponent(guardado)) as Registro;
-          setF(datos);
-          const mismoTutor = (persona: Registro["contactos"][number]) =>
-            !!datos.menor?.tutor_nombre &&
-            datos.menor.tutor_nombre === persona.nombre &&
-            datos.menor.tutor_parentesco === persona.parentesco &&
-            datos.menor.tutor_telefono === persona.telefono;
-          setFuenteTutor(
-            mismoTutor(datos.contactos[0])
-              ? "contacto1"
-              : mismoTutor(datos.contactos[1])
-                ? "contacto2"
-                : "otra",
-          );
-          setSinContactoAlternativo(
-            !datos.contactos[1].nombre &&
-              !datos.contactos[1].parentesco &&
-              !datos.contactos[1].telefono,
-          );
-          if (datos.menor?.recogida_mismo_tutor) {
-            setFuenteRecogida("tutor");
-          } else {
-            const recogida = datos.menor;
-            const coincide = (persona: Registro["contactos"][number]) =>
-              !!recogida.recogida_nombre &&
-              recogida.recogida_nombre === persona.nombre &&
-              recogida.recogida_parentesco === persona.parentesco &&
-              recogida.recogida_telefono === persona.telefono;
-            setFuenteRecogida(
-              coincide(datos.contactos[0])
+      if (Number.isInteger(cantidad) && cantidad > 0 && cantidad <= 20) {
+        try {
+          const guardado = Array.from({ length: cantidad }, (_, i) =>
+            cookies.find((item) => item.startsWith(`${COOKIE_PROGRESO}_${i}=`))
+              ?.slice(`${COOKIE_PROGRESO}_${i}=`.length) ?? "",
+          ).join("");
+          if (guardado) {
+            const datos = JSON.parse(decodeURIComponent(guardado)) as Registro;
+            setF(datos);
+            const mismoTutor = (persona: Registro["contactos"][number]) =>
+              !!datos.menor?.tutor_nombre &&
+              datos.menor.tutor_nombre === persona.nombre &&
+              datos.menor.tutor_parentesco === persona.parentesco &&
+              datos.menor.tutor_telefono === persona.telefono;
+            setFuenteTutor(
+              mismoTutor(datos.contactos[0])
                 ? "contacto1"
-                : coincide(datos.contactos[1])
+                : mismoTutor(datos.contactos[1])
                   ? "contacto2"
                   : "otra",
             );
+            setSinContactoAlternativo(
+              !datos.contactos[1].nombre &&
+                !datos.contactos[1].parentesco &&
+                !datos.contactos[1].telefono,
+            );
+            if (datos.menor?.recogida_mismo_tutor) {
+              setFuenteRecogida("tutor");
+            } else {
+              const recogida = datos.menor;
+              const coincide = (persona: Registro["contactos"][number]) =>
+                !!recogida.recogida_nombre &&
+                recogida.recogida_nombre === persona.nombre &&
+                recogida.recogida_parentesco === persona.parentesco &&
+                recogida.recogida_telefono === persona.telefono;
+              setFuenteRecogida(
+                coincide(datos.contactos[0])
+                  ? "contacto1"
+                  : coincide(datos.contactos[1])
+                    ? "contacto2"
+                    : "otra",
+              );
+            }
           }
+        } catch {
+          document.cookie = `${COOKIE_PROGRESO}_cantidad=; max-age=0; path=/; SameSite=Lax`;
         }
-      } catch {
-        document.cookie = `${COOKIE_PROGRESO}_cantidad=; max-age=0; path=/; SameSite=Lax`;
       }
-    }
-    setProgresoCargado(true);
+      setProgresoCargado(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -359,8 +354,6 @@ export default function FormularioVelada({ evento }: { evento: Evento }) {
 
   const edad = useMemo(() => edadExacta(f.fecha_nacimiento), [f.fecha_nacimiento]);
   const esMenor = edad !== null && edad >= 0 && edad < 18;
-  const secciones = esMenor ? pasos : pasos.filter((_, i) => i !== 2);
-  const pasoVisible = esMenor ? paso : paso === 3 ? 2 : paso;
   const ir = (n: number) => {
     setPaso(n);
     setAviso("");
@@ -544,7 +537,7 @@ export default function FormularioVelada({ evento }: { evento: Evento }) {
     if (validarPaso()) ir(paso === 1 && !esMenor ? 3 : paso + 1);
   };
 
-  const enviar = () => {
+  const enviar = async () => {
     const datos = normalizado();
     const todos = validarRegistro(datos);
     if (sinContactoAlternativo) {
@@ -558,27 +551,11 @@ export default function FormularioVelada({ evento }: { evento: Evento }) {
       setErrores(todos);
       setPaso(pasoDeError(primer));
       setAviso(`Antes de enviar, revisa: ${todos[primer]}`);
-      return;
+      return { ok: false as const, message: "Revisa los campos marcados." };
     }
 
     setAviso("");
-    iniciar(async () => {
-      try {
-        const r = await registrarVelada({ ...datos, evento_id: evento.id });
-        if (r.ok && r.folio) {
-          setResultado({ folio: r.folio, menor: !!r.menor, mensaje: r.mensaje });
-        } else {
-          setAviso(
-            r.mensaje ||
-              "No pudimos guardar tu inscripción. Inténtalo nuevamente.",
-          );
-        }
-      } catch {
-        setAviso(
-          "Se interrumpió la conexión. Conservamos tus respuestas; inténtalo otra vez.",
-        );
-      }
-    });
+    return prepararVelada({ ...datos, evento_id: evento.id });
   };
 
   const volver = () =>
@@ -1200,15 +1177,14 @@ export default function FormularioVelada({ evento }: { evento: Evento }) {
                   Continuar <ArrowRight size={16} />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  disabled={pendiente}
-                  onClick={enviar}
+                <BiometricConfirmButton
+                  label="Enviar mi inscripción"
                   className={`${textoBoton} bg-white/30 hover:bg-white/40`}
-                >
-                  {pendiente ? "Enviando inscripción..." : "Enviar mi inscripción"}{" "}
-                  {!pendiente && <ArrowRight size={16} />}
-                </button>
+                  prepare={enviar}
+                  finish={finalizarVelada}
+                  onBusy={setPendiente}
+                  onSuccess={(value, mensaje) => setResultado({ ...value, mensaje })}
+                />
               )}
             </div>
             <p className="mt-6 flex items-start gap-2 border-t border-white/10 pt-4 text-xs leading-5 text-white/55">

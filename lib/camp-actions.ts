@@ -1,9 +1,9 @@
 "use server"
 
-import { CampAuthError, assertCampAdminAccess } from "@/lib/auth"
-import { markCampRegistrationCheckedIn } from "@/lib/repository"
-import { buildFullName, extractTicketIdFromQrPayload } from "@/lib/utils"
-import { createCampRegistration } from "@/lib/repository"
+import { prepareOperation, finishOperation } from "@/lib/biometric/operations"
+import type { Assertion } from "@/lib/biometric/operation-types"
+import { extractTicketIdFromQrPayload } from "@/lib/utils"
+import { buildCampRegistration } from "@/lib/repository"
 import { buildCampTicketViewModel } from "@/lib/ticket"
 import {
   CAMP_REGISTRATION_CLOSED_MESSAGE,
@@ -14,6 +14,7 @@ import { campRegistrationSchema } from "@/lib/validation"
 import { sendCampConfirmationEmail } from "@/lib/email"
 import type {
   CampApiError,
+  CampTicketSource,
   CampApiSuccess,
   CampCheckInResponse as CampCheckInSuccessResponse,
 } from "@/lib/types"
@@ -21,7 +22,7 @@ import { getServerTrackedQueryParams } from "@/lib/query-params-server"
 import { logCampaignConversion } from "@/lib/query-params-audit"
 import { parseCampRegistrationFormData } from "@/lib/validation"
 
-export type CampRegistrationResponse = CampApiSuccess | CampApiError
+export type CampRegistrationResponse = Omit<CampApiSuccess, "registration"> | CampApiError
 
 export type CampCheckInResponse =
   | CampCheckInSuccessResponse
@@ -30,14 +31,11 @@ export type CampCheckInResponse =
       message: string
     }
 
-export async function registerCampParticipant(
-  _previousState: CampRegistrationResponse | null,
-  formData: FormData
-): Promise<CampRegistrationResponse> {
-  try {
+export async function prepareCampRegistration(formData: FormData) {
+  return prepareOperation("camp.register", async () => {
     if (!CAMP_REGISTRATION_OPEN) {
       return {
-        success: false,
+        ok: false,
         message: CAMP_REGISTRATION_CLOSED_MESSAGE,
       }
     }
@@ -48,7 +46,7 @@ export async function registerCampParticipant(
 
     if (!validation.success) {
       return {
-        success: false,
+        ok: false,
         message: "Revisa los campos marcados antes de continuar.",
         issues: Object.fromEntries(
           Object.entries(validation.error.flatten().fieldErrors).map(
@@ -61,9 +59,16 @@ export async function registerCampParticipant(
       }
     }
 
-    const registration = await createCampRegistration(
-      normalizeCampRegistration(validation.data)
-    )
+    return buildCampRegistration(normalizeCampRegistration(validation.data))
+  })
+}
+
+export async function finishCampRegistration(proof: Assertion) {
+  if (!CAMP_REGISTRATION_OPEN) return { ok: false as const, message: CAMP_REGISTRATION_CLOSED_MESSAGE }
+  const result = await finishOperation<CampTicketSource>("camp.register", proof)
+  if (!result.ok) return result
+  const registration = result.value
+  try {
     const ticket = await buildCampTicketViewModel(registration)
 
     let emailStatus: "sent" | "skipped" | "failed" = "skipped"
@@ -92,88 +97,34 @@ export async function registerCampParticipant(
       }
     }
 
-    return {
-      success: true,
-      registration,
-      ticket,
-      emailStatus,
-    }
-  } catch (error) {
-    return {
-      success: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : "No se pudo completar el registro.",
-    }
+    return { ...result, value: { success: true as const, ticket, emailStatus } }
+  } catch {
+    return { ok: false as const, message: `Registro guardado. Conserva tu folio ${registration.ticketId} para consultar el ticket.` }
   }
 }
 
-export async function performCampCheckIn({
-  qrPayload,
-  ticketId,
-}: {
-  qrPayload?: string
-  ticketId?: string
-}): Promise<CampCheckInResponse> {
-  try {
-    const adminUser = await assertCampAdminAccess()
+export async function prepareCampCheckIn(input: string) {
+  // La revisión y el consumo de camp.checkin comprueban el rol en PostgreSQL.
+  return prepareOperation("camp.checkin", async () => {
+    const ticket = extractTicketIdFromQrPayload(input)
+    if (!ticket) return { ok: false, message: "Escanea un QR válido o captura un ticket CMS26-..." }
+    return { payload: { ticket } }
+  })
+}
 
-    const directTicketId = ticketId?.trim().toUpperCase() ?? ""
-    const resolvedTicketId =
-      directTicketId ||
-      (qrPayload ? extractTicketIdFromQrPayload(qrPayload) : null)
+export async function finishCampCheckIn(proof: Assertion) {
+  return finishOperation<CampCheckInSuccessResponse>("camp.checkin", proof)
+}
 
-    if (!resolvedTicketId) {
-      return {
-        success: false,
-        message: "Escanea un QR válido o captura un ticket CMS26-...",
-      }
-    }
+export async function prepareCampTicket(ticketId: string) {
+  return prepareOperation("camp.ticket", async () => {
+    const ticket = extractTicketIdFromQrPayload(ticketId)
+    if (!ticket) return { ok: false, message: "Ticket inválido." }
+    return { payload: { ticket } }
+  })
+}
 
-    const checkInResult = await markCampRegistrationCheckedIn(
-      resolvedTicketId,
-      adminUser.id
-    )
-
-    if (!checkInResult) {
-      return {
-        success: false,
-        message: "No encontramos ese ticket en Campamento Monte Sion 2026.",
-      }
-    }
-
-      return {
-        success: true,
-        alreadyCheckedIn: checkInResult.alreadyCheckedIn,
-      message: checkInResult.alreadyCheckedIn
-        ? "Este ticket ya había sido registrado en el acceso."
-        : "Check-in completado correctamente.",
-      registration: {
-        ticketId: checkInResult.registration.ticketId,
-        checkedInAt: checkInResult.registration.checkedInAt || "",
-        isMinor: checkInResult.registration.isMinor,
-        campRole: checkInResult.registration.campRole,
-        attendeeName: buildFullName(
-          checkInResult.registration.firstName,
-          checkInResult.registration.lastName
-        ),
-      },
-    }
-  } catch (error) {
-    if (error instanceof CampAuthError) {
-      return {
-        success: false,
-        message: error.message,
-      }
-    }
-
-    return {
-      success: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : "No se pudo registrar el check-in.",
-    }
-  }
+export async function finishCampTicket(proof: Assertion) {
+  const result = await finishOperation<CampTicketSource>("camp.ticket", proof)
+  return result.ok ? { ...result, value: await buildCampTicketViewModel(result.value) } : result
 }

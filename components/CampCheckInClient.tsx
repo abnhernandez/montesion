@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Camera, CameraOff, QrCode, RefreshCcw } from "lucide-react";
-import { performCampCheckIn, type CampCheckInResponse } from "@/lib/camp-actions";
+import BiometricConfirmButton from "./biometric-confirm-button";
+import { prepareCampCheckIn, finishCampCheckIn, type CampCheckInResponse } from "@/lib/camp-actions";
 
 type BarcodeDetectorLike = {
   detect(source: ImageBitmapSource): Promise<Array<{ rawValue?: string }>>;
@@ -70,6 +71,39 @@ export default function CampCheckInClient() {
     setScannerReady(false);
   }
 
+  async function scanFrame() {
+    if (
+      busyRef.current ||
+      !detectorRef.current ||
+      !videoRef.current ||
+      videoRef.current.readyState < 2
+    ) {
+      return;
+    }
+
+    const detections = await detectorRef.current.detect(videoRef.current);
+    const rawValue = detections.find((item) => item.rawValue)?.rawValue;
+
+    if (!rawValue) {
+      return;
+    }
+
+    const now = Date.now();
+
+    if (
+      lastScanRef.current.value === rawValue &&
+      now - lastScanRef.current.at < 4500
+    ) {
+      return;
+    }
+
+    lastScanRef.current = { value: rawValue, at: now };
+    if (!busyRef.current) {
+      setManualValue(rawValue);
+      setState({ tone: "neutral", message: "QR leído. Revisa y autoriza el acceso." });
+    }
+  }
+
   async function initializeCamera() {
     stopCamera();
 
@@ -87,6 +121,10 @@ export default function CampCheckInClient() {
         audio: false,
       });
 
+      if (!videoRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
 
       if (videoRef.current) {
@@ -132,9 +170,10 @@ export default function CampCheckInClient() {
   });
 
   useEffect(() => {
-    void startCameraOnMount();
+    const timer = window.setTimeout(() => { void startCameraOnMount(); }, 0);
 
     return () => {
+      window.clearTimeout(timer);
       if (intervalRef.current !== null) {
         window.clearInterval(intervalRef.current);
         intervalRef.current = null;
@@ -145,67 +184,6 @@ export default function CampCheckInClient() {
       detectorRef.current = null;
     };
   }, []);
-
-  async function scanFrame() {
-    if (
-      busyRef.current ||
-      !detectorRef.current ||
-      !videoRef.current ||
-      videoRef.current.readyState < 2
-    ) {
-      return;
-    }
-
-    const detections = await detectorRef.current.detect(videoRef.current);
-    const rawValue = detections.find((item) => item.rawValue)?.rawValue;
-
-    if (!rawValue) {
-      return;
-    }
-
-    const now = Date.now();
-
-    if (
-      lastScanRef.current.value === rawValue &&
-      now - lastScanRef.current.at < 4500
-    ) {
-      return;
-    }
-
-    lastScanRef.current = { value: rawValue, at: now };
-    await submitCheckIn({ qrPayload: rawValue });
-  }
-
-  async function submitCheckIn(payload: { qrPayload?: string; ticketId?: string }) {
-    if (submitting) {
-      return;
-    }
-
-    try {
-      busyRef.current = true;
-      setSubmitting(true);
-      const json = await performCampCheckIn(payload);
-
-      if (!json.success) {
-        setResult(null);
-        setState({
-          tone: "danger",
-          message: json.message,
-        });
-        return;
-      }
-
-      setResult(json);
-      setState({
-        tone: json.alreadyCheckedIn ? "warning" : "success",
-        message: json.message,
-      });
-      setManualValue("");
-    } finally {
-      setSubmitting(false);
-      busyRef.current = false;
-    }
-  }
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_0.9fr]">
@@ -279,14 +257,19 @@ export default function CampCheckInClient() {
             placeholder="CMS26-ABC123... o pega la URL del ticket"
             className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/35 focus:border-[#d9b65d]/50"
           />
-          <button
-            type="button"
-            onClick={() => void submitCheckIn({ ticketId: manualValue })}
+          <BiometricConfirmButton
+            label="Registrar acceso"
             disabled={!manualValue.trim() || submitting}
-            className="w-full rounded-full bg-[#d9b65d] px-5 py-3 text-sm font-semibold text-[#102116] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            {submitting ? "Validando..." : "Registrar acceso"}
-          </button>
+            className="w-full rounded-full bg-[#d9b65d] text-[#102116]"
+            prepare={() => prepareCampCheckIn(manualValue)}
+            finish={finishCampCheckIn}
+            onBusy={(value) => { busyRef.current = value; setSubmitting(value) }}
+            onSuccess={(json) => {
+              setResult(json);
+              setState({ tone: json.alreadyCheckedIn ? "warning" : "success", message: json.message });
+              setManualValue("");
+            }}
+          />
         </div>
 
     {result?.success ? (

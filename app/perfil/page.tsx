@@ -15,7 +15,12 @@ import {
   CheckCircle2,
 } from "lucide-react"
 
-import { createSupabaseServerClient } from "@/lib/supabase/server"
+import { readAdminContext } from "@/lib/session"
+import { adminLogout } from "@/lib/logoutAdmin"
+import { AdminDevices } from "@/components/admin-device"
+import { requireBiometricSession } from "@/lib/biometric/session"
+import { createAdminDb } from "@/lib/supabase/admin"
+import PersonalOperations, { type Registration } from "@/components/personal-operations"
 import FingerprintButton from "@/components/fingerprint"
 import { signOut } from "@/lib/profile-actions"
 
@@ -35,33 +40,73 @@ export default function ProfilePage() {
    DYNAMIC PROFILE
 ===================================================== */
 
+type MemberProfile = {
+  name: string
+  email: string | undefined
+  createdAt: string
+} & (
+  | { mode: "basic" }
+  | { mode: "full"; confirmed: boolean; registrations: Registration[] }
+)
+
+function isRegistration(value: unknown): value is Registration {
+  if (!value || typeof value !== "object") return false
+  const row = value as Record<string, unknown>
+  return typeof row.id === "string" && (row.kind === "camp" || row.kind === "velada") &&
+    typeof row.reference === "string" && typeof row.title === "string"
+}
+
+async function memberProfile(): Promise<MemberProfile | null> {
+  const session = await requireBiometricSession().catch(() => null)
+  if (!session) redirect("/login")
+  const { user, sessionId } = session
+  const identity = { email: user.email, createdAt: user.created_at }
+  const { data, error } = await createAdminDb().rpc("biometric_member_profile", {
+    p_user: user.id, p_session: sessionId,
+  })
+  // Antes de la migración solo existen los datos obtenidos de Auth. La RPC
+  // histórica biometric_profile exige otra identidad y no es intercambiable.
+  if (error?.code === "PGRST202") {
+    const names: unknown[] = [user.user_metadata?.full_name, user.user_metadata?.name]
+    const name = names.find((v): v is string => typeof v === "string" && !!v.trim())
+    return { ...identity, mode: "basic", name: name?.trim() ?? "" }
+  }
+  // Una sesión verificada volvería desde /login. Ofrecer reintentar o salir.
+  if (!error && data === null) return null
+  if (error || typeof data?.name !== "string" || typeof data.confirmed !== "boolean" ||
+      !Array.isArray(data.registrations) || !data.registrations.every(isRegistration)) {
+    console.warn("[perfil] biometric_member_profile", error?.code ?? "invalid_response")
+    return null
+  }
+  return { ...identity, mode: "full", name: data.name.trim(),
+    confirmed: data.confirmed, registrations: data.registrations }
+}
+
 async function ProfileContent() {
   // Evita ejecutar Supabase durante el prerenderizado.
   await connection()
 
-  const supabase = await createSupabaseServerClient()
-
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser()
-
-  if (error || !user) {
-    redirect("/login")
-  }
-
-  const email = user.email ?? "Sin correo electrónico"
-
-  const name = String(
-    user.user_metadata?.full_name ||
-      user.user_metadata?.name ||
-      user.email?.split("@")[0] ||
-      "Usuario",
+  const admin = (await readAdminContext())?.state
+  if (admin && (!admin.verified || admin.mustChange)) redirect("/login/admin")
+  const profile = admin ? {
+    mode: "admin" as const,
+    username: admin.username,
+    name: admin.nombre || admin.username,
+    email: admin.email,
+    createdAt: admin.created_at,
+  } : await memberProfile()
+  if (!profile) return (
+    <main className="mx-auto max-w-xl space-y-5 px-5 py-16">
+      <h1 className="text-xl font-semibold">Mi cuenta</h1>
+      <p role="alert">No pudimos consultar tu perfil en este momento. Vuelve a intentarlo.</p>
+      <form action="/perfil" method="get"><button className="underline">Reintentar</button></form>
+      <form action={signOut}><button className="text-red-500 underline">Cerrar sesión</button></form>
+    </main>
   )
-
+  const email = profile.email ?? "Sin correo electrónico"
+  const name = profile.name || "Sin nombre registrado"
   const initial = name.trim().charAt(0).toUpperCase()
-
-  const registrationDate = new Date(user.created_at)
+  const registrationDate = new Date(profile.createdAt)
 
   const createdAt = Number.isNaN(registrationDate.getTime())
     ? "No disponible"
@@ -80,8 +125,8 @@ async function ProfileContent() {
 
         <header className="flex items-center gap-4">
           <Link
-            href="/"
-            aria-label="Volver al inicio"
+            href={admin ? "/admin" : "/"}
+            aria-label={admin ? "Volver al panel" : "Volver al inicio"}
             className="flex size-11 items-center justify-center rounded-full transition-colors hover:bg-black/5 active:scale-95 dark:hover:bg-white/10"
           >
             <ArrowLeft size={22} strokeWidth={1.8} />
@@ -137,6 +182,9 @@ async function ProfileContent() {
               description={name}
             />
 
+            {admin && <ProfileItem icon={<UserRound size={20} strokeWidth={1.7} />}
+              title="Nombre de usuario" description={admin.username} />}
+
             <ProfileItem
               icon={<Mail size={20} strokeWidth={1.7} />}
               title="Correo electrónico"
@@ -150,7 +198,15 @@ async function ProfileContent() {
             />
 
           </ProfileGroup>
-
+          {profile.mode === "admin" && <PersonalOperations key={profile.username} name={name}
+            admin={{ username: profile.username, email: profile.email }} />}
+          {profile.mode === "full" && <PersonalOperations key={name} name={profile.name}
+            confirmed={profile.confirmed} registrations={profile.registrations} />}
+          {profile.mode === "basic" && (
+            <p role="status" className="mt-4 px-3 text-sm text-zinc-600 dark:text-zinc-400">
+              La edición del perfil y la consulta de inscripciones aún no están disponibles.
+            </p>
+          )}
         </section>
 
         {/* SECURITY */}
@@ -183,6 +239,7 @@ async function ProfileContent() {
               </div>
 
               <FingerprintButton
+                admin={admin ? { enrollAllowed: admin.enrollAllowed } : undefined}
                 size={26}
                 className="size-12 shrink-0"
               />
@@ -194,7 +251,7 @@ async function ProfileContent() {
             <ProfileItem
               icon={<ShieldCheck size={20} strokeWidth={1.7} />}
               title="Estado de la cuenta"
-              description="Sesión autenticada"
+              description={admin ? "Verificación biométrica completada" : "Sesión autenticada"}
               accessory={
                 <CheckCircle2
                   size={19}
@@ -204,6 +261,11 @@ async function ProfileContent() {
             />
 
           </ProfileGroup>
+
+          {admin && <>
+            <p className="mt-4 text-sm font-medium">Dispositivos registrados · {admin.devices.length}</p>
+            <AdminDevices devices={admin.devices} />
+          </>}
 
           {/* PRIVACY */}
 
@@ -226,7 +288,7 @@ async function ProfileContent() {
 
         {/* SIGN OUT */}
 
-        <form action={signOut} className="mt-10">
+        <form action={admin ? adminLogout : signOut} className="mt-10">
 
           <button
             type="submit"

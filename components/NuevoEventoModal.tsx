@@ -2,7 +2,6 @@
 "use client";
 
 import {
-  useActionState,
   useEffect,
   useState,
 } from "react";
@@ -11,30 +10,17 @@ import { useRouter } from "next/navigation";
 
 import {
   X,
-  CalendarDays,
   MapPin,
   ImageIcon,
-  Save,
-  Loader2,
-  CheckCircle2,
-  AlertCircle,
 } from "lucide-react";
 
-import {
-  crearEvento,
-  type EventoActionState,
-} from "@/lib/eventosAdmin";
+import AdminConfirmButton from "./admin-confirm-button";
 import type { OradorAdmin } from "@/app/admin/eventos/page";
 
 type Props = {
   open: boolean;
   onClose: () => void;
   oradores: OradorAdmin[];
-};
-
-const initialState: EventoActionState = {
-  success: false,
-  error: null,
 };
 
 export default function NuevoEventoModal({
@@ -44,21 +30,13 @@ export default function NuevoEventoModal({
 }: Props) {
   const router = useRouter();
 
-  const [state, formAction, pending] =
-    useActionState(crearEvento, initialState);
+  const [pending, setPending] = useState(false);
 
   const [fechaInicio, setFechaInicio] =
     useState("");
 
   const [fechaFin, setFechaFin] =
     useState("");
-
-  useEffect(() => {
-    if (state.success) {
-      router.refresh();
-      onClose();
-    }
-  }, [state.success, router, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -120,7 +98,7 @@ export default function NuevoEventoModal({
           </button>
         </div>
 
-        <form action={formAction} className="p-6">
+        <form onSubmit={(e) => e.preventDefault()} className="p-6">
           <div className="space-y-6">
             <div>
               <label
@@ -316,25 +294,6 @@ export default function NuevoEventoModal({
               </select>
             </div>
 
-            {state.error && (
-              <div
-                role="alert"
-                className="flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300"
-              >
-                <AlertCircle
-                  size={19}
-                  className="shrink-0"
-                />
-                {state.error}
-              </div>
-            )}
-
-            {state.success && (
-              <div className="flex items-center gap-2 text-sm text-emerald-400">
-                <CheckCircle2 size={18} />
-                Evento guardado correctamente.
-              </div>
-            )}
           </div>
 
           <div className="mt-8 flex flex-col-reverse gap-3 border-t border-white/10 pt-6 sm:flex-row sm:justify-end">
@@ -347,26 +306,8 @@ export default function NuevoEventoModal({
               Cancelar
             </button>
 
-            <button
-              type="submit"
-              disabled={pending}
-              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#F5BE52] px-7 text-sm font-black text-black transition hover:bg-[#FFD277] disabled:opacity-60"
-            >
-              {pending ? (
-                <>
-                  <Loader2
-                    size={18}
-                    className="animate-spin"
-                  />
-                  Guardando...
-                </>
-              ) : (
-                <>
-                  <Save size={18} />
-                  Guardar evento
-                </>
-              )}
-            </button>
+            <AdminConfirmButton operation="admin.event.create" label="Guardar evento"
+              onBusy={setPending} onSuccess={() => { router.refresh(); onClose() }} />
           </div>
         </form>
       </div>

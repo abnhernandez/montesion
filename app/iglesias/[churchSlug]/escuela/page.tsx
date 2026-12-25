@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen } from "lucide-react";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireBiometricSession } from "@/lib/biometric/session";
 import { redirect, notFound } from "next/navigation";
 import { connection } from "next/server";
 
@@ -17,14 +17,9 @@ export default async function EscuelaPage({ params }: Props) {
 
   await connection();
 
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
+  const session = await requireBiometricSession().catch(() => null);
+  if (!session) redirect("/login");
+  const { user, supabase } = session;
 
   const { data: church, error: churchError } = await supabase
     .from("churches")
@@ -52,6 +47,7 @@ export default async function EscuelaPage({ params }: Props) {
     .from("course_enrollments")
     .select("course_id")
     .eq("user_id", user.id)
+    .in("status", ["active", "completed"])
     .in("course_id", courses.map((course) => course.id));
 
   const enrolledCourseIds = new Set((enrollments ?? []).map((enrollment) => enrollment.course_id));

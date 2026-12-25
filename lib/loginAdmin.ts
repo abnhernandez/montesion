@@ -3,7 +3,7 @@
 import { compare } from "bcryptjs";
 import { createHash } from "node:crypto";
 import { createAdminDb } from "@/lib/supabase/admin";
-import { createAdminSession } from "@/lib/session";
+import { assertAdminOrigin, createAdminSession } from "@/lib/session";
 import { puedeAccederAdmin } from "@/lib/adminAccess";
 
 export type LoginState = { error: string | null; success: boolean };
@@ -15,12 +15,13 @@ export async function adminLogin(
   _previousState: LoginState,
   formData: FormData
 ): Promise<LoginState> {
+  await assertAdminOrigin();
   const usuario = String(formData.get("usuario") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
   if (!usuario || !password) {
     return { error: "Introduce tu usuario y contraseña.", success: false };
   }
-  if (!/^[a-z0-9._-]{3,32}$/.test(usuario) || password.length > 1024) {
+  if (!/^[a-z0-9._-]{3,40}$/.test(usuario) || password.length > 1024) {
     return failure();
   }
 
@@ -49,19 +50,19 @@ export async function adminLogin(
 
     const dummyHash =
       "$2b$12$C6UzMDM.H6dfI/f/IKcEe.OiQ7c6WJ4W9QdH5vQzXh1R5LwK9r6aK";
-    const validPassword = await compare(password, admin?.password_hash || dummyHash);
+    const hash = admin?.password_hash;
+    const supported = typeof hash === "string" && /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(hash);
+    const validPassword = await compare(password, supported ? hash : dummyHash);
 
-    if (!admin || !validPassword || !puedeAccederAdmin(admin)) {
+    if (!admin || !supported || !validPassword || !puedeAccederAdmin(admin)) {
       await throttle("failure");
       return failure();
     }
 
-    // createAdminSession vuelve a comprobar el estado antes de insertar la sesión.
-    await createAdminSession(admin.user_id);
     await throttle("success");
+    if (!(await createAdminSession(usuario, hash))) return failure();
     return { error: null, success: true };
-  } catch (error) {
-    console.error("Error de autenticación administrativa:", error);
+  } catch {
     return {
       error: "No fue posible iniciar sesión. Inténtalo nuevamente.",
       success: false,

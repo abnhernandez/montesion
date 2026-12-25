@@ -1,6 +1,7 @@
 import "server-only";
 
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireBiometricSession } from "@/lib/biometric/session";
+import { createAdminDb } from "@/lib/supabase/admin";
 
 export class CampAuthError extends Error {
   constructor(
@@ -12,25 +13,26 @@ export class CampAuthError extends Error {
   }
 }
 
-export async function assertCampAdminAccess() {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export async function requireMemberRole(roles: readonly ("admin" | "staff")[]) {
+  const session = await requireBiometricSession().catch(() => null);
+  if (!session) throw new CampAuthError("No autenticado.", 401);
+  const { user } = session;
 
-  if (!user) {
-    throw new CampAuthError("No autenticado.", 401);
-  }
-
-  const { data: profile, error } = await supabase
+  // Solo el rol del titular autenticado. La lectura directa de profiles puede estar restringida.
+  const { data: profile, error } = await createAdminDb()
     .from("profiles")
     .select("role")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
 
-  if (error || profile?.role !== "admin") {
+  if (error) console.error("[camp] profile lookup", error.code);
+  if (error || !profile || !roles.includes(profile.role)) {
     throw new CampAuthError("No autorizado.", 403);
   }
 
-  return user;
+  return { ...session, profile };
+}
+
+export async function assertCampAdminAccess() {
+  return (await requireMemberRole(["admin"])).user;
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Layers3 } from "lucide-react";
 import EnrollButton from "@/components/EnrollButton";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireBiometricSession } from "@/lib/biometric/session";
 import { redirect, notFound } from "next/navigation";
 import { connection } from "next/server";
 
@@ -18,14 +18,9 @@ export default async function CourseDetailPage({ params }: Props) {
   const { churchSlug, courseId } = await params;
   await connection();
 
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
+  const session = await requireBiometricSession().catch(() => null);
+  if (!session) redirect("/login");
+  const { user, supabase } = session;
 
   const { data: church, error: churchError } = await supabase
     .from("churches")
@@ -169,6 +164,9 @@ export default async function CourseDetailPage({ params }: Props) {
             <CheckCircle2 size={18} className="shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
             Cada módulo reúne lecciones para ayudarte a llevar el aprendizaje a tu vida diaria.
           </div>
+          {enrollment?.status === "active" && (
+            <div className="mt-6"><EnrollButton cancel courseId={course.id} churchSlug={church.slug} /></div>
+          )}
         </section>
         ) : (
           <section

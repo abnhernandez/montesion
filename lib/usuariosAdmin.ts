@@ -1,61 +1,50 @@
-"use server";
-import { randomBytes } from "node:crypto";
-import bcrypt from "bcryptjs";
-import { revalidatePath } from "next/cache";
-import { getAdminSession } from "@/lib/session";
-import { createAdminDb } from "@/lib/supabase/admin";
+import "server-only"
 
-type Resultado={ok:boolean;mensaje:string;claveTemporal?:string};
-const idRE=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-async function acceso(){
- const s=await getAdminSession(); if(!s) throw new Error("Sesión expirada");
- const db=createAdminDb();
- const {data:a,error}=await db.from("admin_areas").select("propietario_user_id").eq("codigo","general").single();
- if(error||a?.propietario_user_id!==s.user_id) throw new Error("Solo Administración General puede gestionar cuentas");
- const {data:u}=await db.from("admin_users").select("activo,estado_cuenta").eq("user_id",s.user_id).single();
- if(!u?.activo||u.estado_cuenta!=="activo") throw new Error("Cuenta sin autorización");
- return {s,db};
+import { createHmac, randomBytes } from "node:crypto"
+import { optionalAdminEmail } from "@/lib/admin-email"
+import bcrypt from "bcryptjs"
+import { readId } from "@/lib/configuracionAdmin"
+
+// La semilla solo sale de la transacción consumida. La clave temporal
+// no se almacena en el desafío, la auditoría ni el historial.
+export function temporaryPassword(seed: string) {
+  const key = process.env.ADMIN_SESSION_SECRET
+  if (!key || key.length < 32) throw new Error("Revisa la configuración administrativa.")
+  return createHmac("sha256", key).update("monte-sion/admin/reset/v1:" + seed).digest("base64url")
 }
-const finalizar=()=>revalidatePath("/admin/configuracion");
-export async function crearAdministrador(form:FormData):Promise<Resultado>{
- try{
-  const {s,db}=await acceso();
-  const nombre=String(form.get("nombre")??"").trim();
-  const username=String(form.get("username")??"").trim().toLowerCase();
-  const password=String(form.get("password")??"");
-  if(nombre.length<2||nombre.length>120||!/^[a-z0-9._-]{3,40}$/.test(username)||password.length<12||password.length>128) throw new Error("Nombre, usuario o contraseña no válidos (contraseña mínimo 12 caracteres)");
-  const hash=await bcrypt.hash(password,12);
-  const {data:u,error}=await db.from("admin_users").insert({nombre,username,password_hash:hash,activo:true,estado_cuenta:"activo",debe_cambiar_password:true}).select("user_id").single();
-  if(error||!u) throw new Error("No se pudo crear la cuenta; verifica si el username ya existe");
-  const {error:logError}=await db.from("admin_audit_logs").insert({actor_user_id:s.user_id,target_user_id:u.user_id,accion:"cuenta.creada",actor_username_snapshot:s.username,target_username_snapshot:username,detalles:{nombre}});
-  if(logError) console.error("Auditoría pendiente para cuenta creada",logError.message);
-  finalizar(); return {ok:true,mensaje:"Administrador creado. Comparte su contraseña por un canal seguro."};
- }catch(e){return {ok:false,mensaje:e instanceof Error?e.message:"Error inesperado"};}
+
+export function accountName(form: FormData) {
+  const nombre = String(form.get("nombre") ?? "").trim()
+  const username = String(form.get("username") ?? "").trim().toLowerCase()
+  if (nombre.length < 2 || nombre.length > 120 || !/^[a-z0-9._-]{3,40}$/.test(username))
+    throw new Error("Nombre o usuario no válido.")
+  return { nombre, username, email: optionalAdminEmail(form.get("email")) }
 }
-export async function gestionarAdministrador(form:FormData):Promise<Resultado>{
- try{
-  const {s,db}=await acceso();
-  const target=String(form.get("user_id")??"");
-  const op=String(form.get("operacion")??"");
-  if(!idRE.test(target)||!(["suspender","bloquear","activar","restablecer","eliminar"].includes(op))) throw new Error("Operación no válida");
-  if(target===s.user_id) throw new Error("No puedes gestionar tu propia cuenta desde aquí");
-  const motivo=String(form.get("motivo")??"").trim().slice(0,500);
-  const hasta=String(form.get("hasta")??"");
-  let fecha:string|null=null;
-  if(op==="suspender"){
-   if(!hasta) throw new Error("Indica hasta cuándo suspender");
-   const d=new Date(hasta);if(!Number.isFinite(d.getTime())||d<=new Date()) throw new Error("Fecha inválida");
-   fecha=d.toISOString();
+
+export async function accountInput(kind: string, form: FormData) {
+  if (kind === "admin.create") {
+    const name = accountName(form)
+    const seed = randomBytes(32).toString("hex")
+    return { ...name, seed, hash: await bcrypt.hash(temporaryPassword(seed), 12) }
   }
-  let hash:string|null=null,claveTemporal:string|undefined;
-  if(op==="restablecer"){
-   claveTemporal=randomBytes(24).toString("base64url");
-   hash=await bcrypt.hash(claveTemporal,12);
+  if (kind === "admin.enroll") return {}
+  if (kind === "admin.revoke") return { id: readId(form, "device_id") }
+  const id = readId(form, "user_id")
+  if (["admin.unlink","admin.activate","admin.revoke_all"].includes(kind)) return { id }
+  if (kind === "admin.link") {
+    const email = optionalAdminEmail(form.get("email"))
+    if (!email) throw new Error("Correo inválido.")
+    return { id, email }
   }
-  const {error}=await db.rpc("admin_gestionar_cuenta",{
-   p_actor:s.user_id,p_target:target,p_operacion:op,p_hash:hash,p_hasta:fecha,p_motivo:motivo||null,
-  });
-  if(error) throw new Error(error.message);
-  finalizar();return {ok:true,mensaje:op==="restablecer"?"Contraseña temporal generada. Se muestra una sola vez.":`Operación ${op} completada.`,claveTemporal};
- }catch(e){return {ok:false,mensaje:e instanceof Error?e.message:"Error inesperado"};}
+  const op = String(form.get("operacion") ?? "")
+  if (!["suspender","bloquear","activar","restablecer","eliminar"].includes(op)) throw new Error("Operación inválida.")
+  const reason = String(form.get("motivo") ?? "").trim().slice(0, 500) || null
+  let until = null
+  if (op === "suspender") {
+    const date = new Date(String(form.get("hasta") ?? "") + ":00-06:00")
+    if (!Number.isFinite(date.getTime()) || date <= new Date()) throw new Error("Fecha de suspensión inválida.")
+    until = date.toISOString()
+  }
+  const seed = op === "restablecer" ? randomBytes(32).toString("hex") : null
+  return { id, op, reason, until, seed, hash: seed ? await bcrypt.hash(temporaryPassword(seed), 12) : null }
 }

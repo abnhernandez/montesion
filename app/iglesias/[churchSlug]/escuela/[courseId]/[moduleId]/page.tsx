@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpen, CirclePlay, Clock3 } from "lucide-react";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireBiometricSession } from "@/lib/biometric/session";
 import { redirect, notFound } from "next/navigation";
 import { connection } from "next/server";
 
@@ -18,11 +18,9 @@ export default async function ModulePage({ params }: Props) {
   const { churchSlug, courseId, moduleId } = await params;
   await connection();
 
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const session = await requireBiometricSession().catch(() => null);
+  if (!session) redirect("/login");
+  const { user, supabase } = session;
 
   const { data: church } = await supabase
     .from("churches")
@@ -39,6 +37,11 @@ export default async function ModulePage({ params }: Props) {
     .eq("status", "published")
     .maybeSingle();
   if (!course) notFound();
+
+  const { data: enrollment } = await supabase.from("course_enrollments")
+    .select("id").eq("user_id", user.id).eq("course_id", course.id)
+    .in("status", ["active", "completed"]).maybeSingle();
+  if (!enrollment) redirect(`/iglesias/${church.slug}/escuela/${course.id}`);
 
   const { data: module } = await supabase
     .from("course_modules")

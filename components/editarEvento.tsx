@@ -1,16 +1,11 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, Save, Trash2, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { EventoAdmin, OradorAdmin } from "@/app/admin/eventos/page";
-import {
-  editarEvento,
-  eliminarEvento,
-  type EventoActionState,
-} from "@/lib/eventosAdmin";
+import AdminConfirmButton from "./admin-confirm-button";
 
-const initialState: EventoActionState = { success: false, error: null };
 const TIME_ZONE = "America/Mexico_City";
 
 function toLocalInput(iso: string | null): string {
@@ -31,17 +26,10 @@ export default function EditarEventoModal({ evento, onClose, oradores }: {
   oradores: OradorAdmin[];
 }) {
   const router = useRouter();
-  const [state, action, pending] = useActionState(editarEvento, initialState);
-  const [deleteState, setDeleteState] = useState<string | null>(null);
-  const [isDeleting, startDelete] = useTransition();
+  const [pending, setPending] = useState(false);
   const [inicio, setInicio] = useState(() => toLocalInput(evento.fecha_inicio));
 
-  useEffect(() => {
-    if (state.success) {
-      router.refresh();
-      onClose();
-    }
-  }, [state.success, router, onClose]);
+
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !pending) onClose(); };
@@ -49,30 +37,8 @@ export default function EditarEventoModal({ evento, onClose, oradores }: {
     return () => document.removeEventListener("keydown", onKey);
   }, [pending, onClose]);
 
-  function handleDelete() {
-    if (
-      !window.confirm(
-        `¿Eliminar "${evento.titulo}"? Esta acción no se puede deshacer.`
-      )
-    ) {
-      return;
-    }
-
-    startDelete(async () => {
-      setDeleteState(null);
-      const result = await eliminarEvento(evento.id);
-
-      if (!result.success) {
-        setDeleteState(result.error);
-        return;
-      }
-
-      router.refresh();
-      onClose();
-    });
-  }
-
-  const busy = pending || isDeleting;
+  const close = () => { router.refresh(); onClose() }
+  const busy = pending;
   const input = "mt-2 w-full rounded-xl border border-white/10 bg-[#1A1A1A] px-4 py-3 text-sm text-white outline-none focus:border-[#F5BE52]/60";
   const label = "block text-xs font-semibold uppercase tracking-wide text-neutral-400";
 
@@ -86,7 +52,7 @@ export default function EditarEventoModal({ evento, onClose, oradores }: {
           </div>
           <button type="button" aria-label="Cerrar" disabled={busy} onClick={onClose} className="rounded-lg p-2 text-neutral-400 hover:bg-white/10"><X size={21}/></button>
         </div>
-        <form action={action} className="space-y-5 p-6">
+        <form onSubmit={(e) => e.preventDefault()} className="space-y-5 p-6">
           <input type="hidden" name="id" value={evento.id}/>
           <div><label htmlFor="edit-titulo" className={label}>Título *</label><input id="edit-titulo" name="titulo" required maxLength={180} defaultValue={evento.titulo} className={input}/></div>
           <div><label htmlFor="edit-descripcion" className={label}>Descripción</label><textarea id="edit-descripcion" name="descripcion" rows={4} maxLength={10000} defaultValue={evento.descripcion ?? ""} className={input}/></div>
@@ -134,13 +100,12 @@ export default function EditarEventoModal({ evento, onClose, oradores }: {
             {!(["publicado", "borrador", "cancelado"].includes(evento.estado)) && <option value={evento.estado} disabled>{evento.estado} (estado anterior)</option>}
             <option value="publicado">Publicado</option><option value="borrador">Borrador</option><option value="cancelado">Cancelado</option>
           </select></div>
-          {(state.error || deleteState) && <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300"><AlertCircle size={18}/>{state.error || deleteState}</p>}
+
           <div className="flex flex-col-reverse gap-3 border-t border-white/10 pt-5 sm:flex-row sm:justify-end">
-            <button type="button" onClick={handleDelete} disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/30 px-4 py-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-60"><Trash2 size={17}/>{isDeleting ? "Eliminando..." : "Eliminar"}</button>
+            <AdminConfirmButton operation="admin.event.delete" label="Eliminar" data={{ id: evento.id }}
+              className="border border-red-500/30 text-red-300" onBusy={setPending} onSuccess={close} />
             <button type="button" onClick={onClose} disabled={busy} className="rounded-xl border border-white/10 px-6 py-3 text-sm text-neutral-300">Cancelar</button>
-            <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F5BE52] px-6 py-3 text-sm font-bold text-black disabled:opacity-60">
-              {pending ? <Loader2 size={18} className="animate-spin"/> : <Save size={18}/>} {pending ? "Guardando..." : "Guardar cambios"}
-            </button>
+            <AdminConfirmButton operation="admin.event.edit" label="Guardar cambios" onBusy={setPending} onSuccess={close} />
           </div>
         </form>
       </div>

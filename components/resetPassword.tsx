@@ -1,227 +1,424 @@
+"use client"
 
-"use client";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react"
 
-import type { FormEvent } from "react";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  LoaderCircle,
+  LockKeyhole,
+  MailCheck,
+  ShieldAlert,
+} from "lucide-react"
+
+import { startAuthentication } from "@simplewebauthn/browser"
+
+import {
+  getPasswordRecoveryStatus,
+  confirmPasswordRecoveryEmail,
+  beginPasswordReset,
+  finishPasswordReset,
+  reportRecoveryBiometricFailure,
+  cancelPasswordRecovery,
+} from "@/lib/password-recovery-actions"
 
 type Props = {
-  onBack: () => void;
-};
-
-function EyeIcon({ hidden }: { hidden: boolean }) {
-  return hidden ? (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.7a2 2 0 002.7 2.7M9.9 4.2A10.8 10.8 0 0112 4c5.5 0 9 5.5 9 8a9.7 9.7 0 01-2.1 3.3M6.2 6.3A11.4 11.4 0 003 12c0 2.5 3.5 8 9 8a9.8 9.8 0 004.1-.9" />
-    </svg>
-  ) : (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z" />
-      <circle cx="12" cy="12" r="2.5" />
-    </svg>
-  );
+  onBack: () => void
+  onRestart: () => void
 }
 
-export default function ResetPassword({ onBack }: Props) {
-  const router = useRouter();
+type RecoveryStatus = Awaited<ReturnType<typeof getPasswordRecoveryStatus>>
 
-  const [password, setPassword] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmation, setShowConfirmation] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+const buttonClass =
+  "flex h-13 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-sm font-medium text-background transition-all hover:opacity-85 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
 
-  const passwordsMatch = confirmation.length > 0 && password === confirmation;
-  const confirmationHasError = confirmation.length > 0 && password !== confirmation;
+const fieldClass =
+  "flex h-13 items-center gap-3 rounded-2xl border border-black/10 px-4 transition-colors focus-within:border-foreground/50 dark:border-white/10"
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError("");
+const inputClass =
+  "h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--auth-muted)] disabled:opacity-60"
 
-    if (password.length < 8) {
-      setError("La contraseña debe tener al menos 8 caracteres.");
-      return;
+export default function ResetPassword({ onBack, onRestart }: Props) {
+  const [status, setStatus] = useState<RecoveryStatus | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [completed, setCompleted] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [message, setMessage] = useState("")
+  const [warning, setWarning] = useState("")
+  const [remaining, setRemaining] = useState(0)
+  const processing = useRef(false)
+
+  const refresh = useCallback(async () => {
+    try {
+      const current = await getPasswordRecoveryStatus()
+      setStatus(current)
+      setRemaining(Math.max(0, Math.ceil((current.lockedUntil - Date.now()) / 1000)))
+      return current
+    } catch {
+      setStatus(null)
+      setMessage("No se pudo consultar la recuperación.")
+      return null
+    } finally {
+      setLoading(false)
     }
+  }, [])
 
-    if (password !== confirmation) {
-      setError("Las contraseñas no coinciden.");
-      return;
-    }
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void refresh() }, 0)
+    return () => window.clearTimeout(timer)
+  }, [refresh])
 
-    setLoading(true);
+  const locked = status?.locked ?? false
+  const lockedUntil = status?.lockedUntil ?? 0
+
+  useEffect(() => {
+    if (!locked || !lockedUntil || completed) return
+
+    const timer = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((lockedUntil - Date.now()) / 1000))
+      setRemaining(seconds)
+      if (seconds === 0) {
+        window.clearInterval(timer)
+        void refresh()
+      }
+    }, 250)
+
+    return () => window.clearInterval(timer)
+  }, [locked, lockedUntil, completed, refresh])
+
+  async function confirmEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (processing.current || status?.stage !== "email") return
+
+    const form = event.currentTarget
+    const formData = new FormData(form)
+
+    processing.current = true
+    setBusy(true)
+    setMessage("")
 
     try {
-      const supabase = createSupabaseBrowserClient();
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-
-      if (userError || !user) {
-        setError("El enlace ha caducado. Solicita uno nuevo.");
-        return;
+      const result = await confirmPasswordRecoveryEmail(formData)
+      if (!result.success) {
+        setMessage(result.message)
+      } else {
+        form.reset()
       }
-
-      const { error: updateError } = await supabase.auth.updateUser({ password });
-
-      if (updateError) {
-        setError("No se pudo actualizar la contraseña.");
-        return;
-      }
-
-      setSuccess(true);
     } catch {
-      setError("Ocurrió un error de conexión.");
+      setMessage("No se pudo confirmar el correo.")
     } finally {
-      setLoading(false);
+      await refresh()
+      processing.current = false
+      setBusy(false)
     }
   }
 
-  if (success) {
-    return (
-      <div className="flex min-h-[280px] flex-col items-center justify-center text-center">
-        {/* iOS-inspired spatial glass success state */}
-        <div className="mb-5 grid h-16 w-16 place-items-center rounded-full border border-emerald-400/30 bg-emerald-400/15 text-emerald-600 shadow-[0_12px_32px_rgba(16,185,129,0.18)] backdrop-blur-xl dark:text-emerald-300">
-          <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 12l4 4L19 7" />
-          </svg>
-        </div>
+  async function resetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
 
-        <h2 className="text-2xl font-semibold tracking-tight text-[var(--auth-text)]">
-          Contraseña actualizada
-        </h2>
-        <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--auth-muted)]">
-          Tu contraseña se ha cambiado correctamente. Ya puedes ingresar con tus nuevos datos.
-        </p>
+    if (
+      processing.current ||
+      status?.stage !== "biometric" ||
+      locked ||
+      completed
+    ) return
 
-        <button
-          type="button"
-          onClick={async () => {
-            const supabase = createSupabaseBrowserClient();
-            await supabase.auth.signOut();
-            router.replace("/login");
-            router.refresh();
-          }}
-          className="auth-button mt-7"
-        >
-          Ir al inicio de sesión
-        </button>
-      </div>
-    );
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    const password = formData.get("password")
+    const confirmation = formData.get("confirmPassword")
+
+    if (typeof password !== "string" || password.length < 8 || password !== confirmation) {
+      setMessage("Revisa que ambas contraseñas coincidan.")
+      return
+    }
+
+    if (!window.isSecureContext || !window.PublicKeyCredential) {
+      setMessage("Este navegador no permite la verificación WebAuthn.")
+      return
+    }
+
+    processing.current = true
+    setBusy(true)
+    setMessage("")
+
+    let changed = false
+
+    try {
+      const options = await beginPasswordReset(formData)
+
+      const response = await startAuthentication({
+        optionsJSON: options,
+      }).catch(async (error: unknown) => {
+        if (error instanceof Error && error.name === "NotAllowedError") {
+          await reportRecoveryBiometricFailure()
+        }
+        throw error
+      })
+
+      const result = await finishPasswordReset(response, formData)
+
+      if (!result.success) {
+        setMessage(result.message)
+        return
+      }
+
+      changed = true
+      form.reset()
+      setShowPassword(false)
+      setWarning(result.warning ?? "")
+      setCompleted(true)
+    } catch (error) {
+      setMessage(
+        error instanceof Error && error.name === "NotAllowedError"
+          ? "Verificación cancelada o no autorizada."
+          : "No se pudo completar el restablecimiento.",
+      )
+    } finally {
+      if (!changed) await refresh()
+      processing.current = false
+      setBusy(false)
+    }
   }
 
+  async function cancel(next: () => void) {
+    if (processing.current) return
+
+    processing.current = true
+    setBusy(true)
+    setMessage("")
+
+    try {
+      await cancelPasswordRecovery()
+      next()
+    } catch {
+      setMessage("No se pudo cerrar la recuperación. Inténtalo nuevamente.")
+    } finally {
+      processing.current = false
+      setBusy(false)
+    }
+  }
+
+  const stage = status?.stage
+  const Icon = loading || busy
+    ? LoaderCircle
+    : completed
+      ? CheckCircle2
+      : locked
+        ? LockKeyhole
+        : stage === "biometric"
+          ? Fingerprint
+          : stage === "unavailable" || stage === "expired"
+            ? ShieldAlert
+            : MailCheck
+
   return (
-    <form onSubmit={handleSubmit} aria-busy={loading} className="space-y-5" noValidate>
-      <div>
-        <label htmlFor="new-password" className="auth-label">
-          Nueva contraseña
-        </label>
-        <div className="relative">
-          <svg viewBox="0 0 24 24" aria-hidden="true"           className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--auth-muted)]" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="5" y="10" width="14" height="10" rx="3" />
-            <path strokeLinecap="round" d="M8 10V7a4 4 0 018 0v3" />
-          </svg>
-          <input
-            id="new-password"
-            type={showPassword ? "text" : "password"}
-            required
-            minLength={8}
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Mínimo 8 caracteres"
-            aria-invalid={Boolean(error && password.length < 8)}
-            aria-describedby="password-hint"
-            className="auth-input pl-12 pr-12"
+    <div className="w-full space-y-5">
+      <div className="flex flex-col items-center gap-3 py-2 text-center">
+        <div className={`flex size-20 items-center justify-center rounded-full ${
+          completed
+            ? "bg-emerald-500/10 text-emerald-500"
+            : locked
+              ? "bg-red-500/10 text-red-500"
+              : "bg-zinc-500/10"
+        }`}>
+          <Icon
+            size={36}
+            strokeWidth={1.5}
+            className={loading || busy ? "animate-spin" : ""}
           />
-          <button
-            type="button"
-            onClick={() => setShowPassword((visible) => !visible)}
-            className="auth-password-toggle absolute right-1 top-1/2 -translate-y-1/2"
-            aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-            aria-pressed={showPassword}
-          >
-            <EyeIcon hidden={showPassword} />
-          </button>
         </div>
-        <p id="password-hint" className="mt-2 px-1 text-xs text-[var(--auth-muted)]">
-          Usa al menos 8 caracteres.
-        </p>
+
+        <h2 className="text-lg font-semibold tracking-tight">
+          {completed
+            ? "Contraseña actualizada"
+            : locked
+              ? "Acceso bloqueado"
+              : stage === "email"
+                ? "Confirma tu correo"
+                : stage === "biometric"
+                  ? "Autoriza el cambio"
+                  : stage === "unavailable"
+                    ? "Recuperación no disponible"
+                    : stage === "expired"
+                      ? "La solicitud ha expirado"
+                      : "Recuperación segura"}
+        </h2>
       </div>
 
-      <div>
-        <label htmlFor="confirm-new-password" className="auth-label">
-          Confirmar nueva contraseña
-        </label>
-        <div className="relative">
-          <svg viewBox="0 0 24 24" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--auth-muted)]" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="5" y="10" width="14" height="10" rx="3" />
-            <path strokeLinecap="round" d="M8 10V7a4 4 0 018 0v3" />
-          </svg>
-          <input
-            id="confirm-new-password"
-            type={showConfirmation ? "text" : "password"}
-            required
-            minLength={8}
-            autoComplete="new-password"
-            value={confirmation}
-            onChange={(e) => setConfirmation(e.target.value)}
-            placeholder="Repite tu contraseña"
-            aria-invalid={confirmationHasError}
-            aria-describedby={confirmationHasError ? "confirmation-error" : undefined}
-            className={`auth-input pl-12 pr-12 ${
-              confirmationHasError
-                ? "border-red-600 focus-visible:border-red-600"
-                : passwordsMatch ? "border-emerald-600" : ""
-            }`}
-          />
-          <button
-            type="button"
-            onClick={() => setShowConfirmation((visible) => !visible)}
-            className="auth-password-toggle absolute right-1 top-1/2 -translate-y-1/2"
-            aria-label={showConfirmation ? "Ocultar confirmación" : "Mostrar confirmación"}
-            aria-pressed={showConfirmation}
-          >
-            <EyeIcon hidden={showConfirmation} />
-          </button>
-        </div>
-        {confirmationHasError && (
-          <p id="confirmation-error" className="mt-2 px-1 text-xs font-medium text-[var(--auth-danger)]">
-            Las contraseñas no coinciden.
+      {completed ? (
+        <div className="space-y-4 text-center">
+          <p className="text-sm text-[var(--auth-muted)]">
+            Inicia sesión con tu nueva contraseña y completa la verificación biométrica.
           </p>
-        )}
-      </div>
+          {warning && (
+            <p role="alert" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
+              {warning}
+            </p>
+          )}
+          <button type="button" className={buttonClass} onClick={onBack}>
+            Iniciar sesión <ArrowRight size={17} />
+          </button>
+        </div>
+      ) : locked ? (
+        <div className="space-y-2 text-center">
+          <p className="text-4xl font-light tabular-nums text-red-500">
+            {String(Math.floor(remaining / 60)).padStart(2, "0")}
+            :
+            {String(remaining % 60).padStart(2, "0")}
+          </p>
+          <p className="text-xs text-[var(--auth-muted)]">
+            Tiempo para volver a intentarlo
+          </p>
+        </div>
+      ) : stage === "email" ? (
+        <form onSubmit={confirmEmail} className="space-y-4" aria-busy={busy}>
+          <p className="text-center text-sm text-[var(--auth-muted)]">
+            Si el correo está registrado, recibirás un código para continuar.
+          </p>
+          <label htmlFor="reset-code" className="block text-sm font-medium">
+            Código de recuperación
+          </label>
+          <input
+            id="reset-code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            minLength={6}
+            maxLength={10}
+            pattern="[0-9]{6,10}"
+            required
+            disabled={busy}
+            placeholder="Código del correo"
+            className="h-13 w-full rounded-2xl border border-black/10 bg-transparent px-4 text-center text-sm tracking-widest outline-none focus:border-foreground/50 dark:border-white/10"
+          />
+          <button type="submit" disabled={busy} className={buttonClass}>
+            {busy ? "Comprobando..." : "Confirmar código"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void cancel(onRestart)}
+            className="w-full text-xs underline underline-offset-4 disabled:opacity-40"
+          >
+            Solicitar otro código
+          </button>
+        </form>
+      ) : stage === "biometric" ? (
+        <form onSubmit={resetPassword} className="space-y-4" aria-busy={busy}>
+          <p className="text-center text-sm text-[var(--auth-muted)]">
+            El cambio solo se aplicará después de verificar la seguridad de tu dispositivo.
+          </p>
 
-      {error && (
-        <p role="alert" className="auth-error">
-          {error}
+          <div className="space-y-2">
+            <label htmlFor="new-password" className="text-sm font-medium">
+              Nueva contraseña
+            </label>
+            <div className={fieldClass}>
+              <LockKeyhole size={19} strokeWidth={1.7} className="shrink-0 text-[var(--auth-muted)]" />
+              <input
+                id="new-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={4096}
+                placeholder="Al menos 8 caracteres"
+                required
+                disabled={busy}
+                className={inputClass}
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowPassword((value) => !value)}
+                aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--auth-muted)]"
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="confirm-new-password" className="text-sm font-medium">
+              Confirmar contraseña
+            </label>
+            <div className={fieldClass}>
+              <LockKeyhole size={19} strokeWidth={1.7} className="shrink-0 text-[var(--auth-muted)]" />
+              <input
+                id="confirm-new-password"
+                name="confirmPassword"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={4096}
+                placeholder="Repite la contraseña"
+                required
+                disabled={busy}
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          <button type="submit" disabled={busy} className={buttonClass}>
+            <Fingerprint size={19} strokeWidth={1.7} />
+            {busy ? "Verificando..." : "Autorizar con biometría"}
+          </button>
+        </form>
+      ) : stage === "unavailable" ? (
+        <p className="text-center text-sm leading-relaxed text-[var(--auth-muted)]">
+          No hay una credencial biométrica registrada para completar esta recuperación.
+          Contacta con el equipo responsable de las cuentas.
+        </p>
+      ) : stage === "expired" ? (
+        <button
+          type="button"
+          disabled={busy}
+          className={buttonClass}
+          onClick={() => void cancel(onRestart)}
+        >
+          Iniciar otra recuperación
+        </button>
+      ) : !loading && (
+        <button
+          type="button"
+          onClick={() => { setLoading(true); void refresh() }}
+          className="w-full text-sm underline underline-offset-4"
+        >
+          Volver a intentar
+        </button>
+      )}
+
+      {message && !completed && !locked && (
+        <p role="alert" className="rounded-xl bg-red-500/5 p-3 text-xs leading-relaxed text-red-600 dark:text-red-400">
+          {message}
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="auth-button"
-      >
-        {loading ? (
-          <span className="flex items-center justify-center gap-2" role="status">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-current/35 border-t-current motion-reduce:animate-none" />
-            Actualizando...
-          </span>
-        ) : (
-          "Guardar nueva contraseña"
-        )}
-      </button>
-
-      <p className="text-center">
-        <button
-          type="button"
-          onClick={onBack}
-          className="auth-back min-h-11 px-4 py-2 text-sm"
-        >
-          Volver al acceso
-        </button>
-      </p>
-    </form>
-  );
+      {!completed && (
+        <div className="border-t border-black/5 pt-5 text-center dark:border-white/5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void cancel(onBack)}
+            className="text-sm font-medium underline-offset-4 hover:underline disabled:opacity-40"
+          >
+            Cancelar y volver al login
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }

@@ -4,8 +4,8 @@ import { getPublishedNews } from "@/lib/news/queries"
 import { NewsFeed } from "./news-feed"
 
 export async function NewsSection() {
-  try {
-    const news = await getPublishedNews()
+  const news = await getPublishedNews().catch(() => null)
+  if (news) {
 
     return (
       <section
@@ -17,7 +17,7 @@ export async function NewsSection() {
         </div>
       </section>
     )
-  } catch {
+  } else {
     return (
       <section className="px-6 py-20">
         <div

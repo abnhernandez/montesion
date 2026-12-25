@@ -8,6 +8,9 @@ import {
   LoaderCircle,
 } from "lucide-react"
 
+import { AdminDeviceButton } from "./admin-device"
+import AdminConfirmButton from "./admin-confirm-button"
+import { useRouter } from "next/navigation"
 import { startRegistration } from "@simplewebauthn/browser"
 
 import {
@@ -28,7 +31,14 @@ type FingerprintProps = {
   onError?: (message: string) => void
 }
 
-export default function FingerprintButton({
+export default function FingerprintButton(props: FingerprintProps & { admin?: { enrollAllowed: boolean } }) {
+  const router = useRouter()
+  if (!props.admin) return <MemberFingerprint {...props} />
+  if (props.admin.enrollAllowed) return <AdminDeviceButton mode="additional" size={props.size} className={props.className} />
+  return <AdminConfirmButton operation="admin.enroll" label="Agregar dispositivo" onSuccess={() => router.refresh()} />
+}
+
+function MemberFingerprint({
   className = "",
   size = 24,
   onSuccess,
@@ -71,7 +81,8 @@ export default function FingerprintButton({
   }, [])
 
   useEffect(() => {
-    void refresh()
+    const timer = window.setTimeout(() => { void refresh() }, 0)
+    return () => window.clearTimeout(timer)
   }, [refresh])
 
   const lockedUntil = security?.lockedUntil ?? 0

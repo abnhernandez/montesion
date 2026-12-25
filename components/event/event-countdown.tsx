@@ -18,21 +18,26 @@ function getRemainingTime() {
 }
 
 export default function EventCountdown() {
-  const [time, setTime] = useState(getRemainingTime)
+  // La hora inicial debe ser idéntica en el servidor y al hidratar la página.
+  const [time, setTime] = useState<ReturnType<typeof getRemainingTime> | null>(null)
 
   useEffect(() => {
+    const initial = window.setTimeout(() => setTime(getRemainingTime()), 0)
     const interval = window.setInterval(() => {
       setTime(getRemainingTime())
     }, 1000)
 
-    return () => window.clearInterval(interval)
+    return () => {
+      window.clearTimeout(initial)
+      window.clearInterval(interval)
+    }
   }, [])
 
   const units = [
-    { label: "DÍAS", value: time.days },
-    { label: "HORAS", value: time.hours },
-    { label: "MINUTOS", value: time.minutes },
-    { label: "SEGUNDOS", value: time.seconds },
+    { label: "DÍAS", value: time?.days },
+    { label: "HORAS", value: time?.hours },
+    { label: "MINUTOS", value: time?.minutes },
+    { label: "SEGUNDOS", value: time?.seconds },
   ]
 
   return (
@@ -40,7 +45,7 @@ export default function EventCountdown() {
       {units.map((unit) => (
         <div key={unit.label} className="text-center">
           <p className="font-serif text-4xl font-bold tracking-tight text-white sm:text-6xl md:text-7xl">
-            {String(unit.value).padStart(2, "0")}
+            {unit.value === undefined ? "––" : String(unit.value).padStart(2, "0")}
           </p>
 
           <p className="mt-3 text-[9px] font-bold tracking-[0.2em] text-white/50 sm:text-xs">
