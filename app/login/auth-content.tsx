@@ -108,6 +108,10 @@ export default function AuthContent() {
     window.location.replace("/perfil")
   }
 
+  if (mode === "verify") {
+    return <BiometricLogin onVerified={completeAuthentication} />
+  }
+
   return (
     <main className="auth-screen">
       <div className="auth-layout">
@@ -192,12 +196,6 @@ export default function AuthContent() {
 
           {mode === "logout" && (
             <SessionExpired onBack={backToLogin} />
-          )}
-
-          {mode === "verify" && (
-            <BiometricLogin
-              onVerified={completeAuthentication}
-            />
           )}
 
         </section>

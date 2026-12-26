@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import AdminLogin from "@/components/loginAdmin";
 import { readAdminContext } from "@/lib/session";
-import { AdminDeviceButton, ChangeInitialPassword } from "@/components/admin-device";
+import { AdminAuthentication, AdminDeviceButton, ChangeInitialPassword } from "@/components/admin-device";
 import { adminLogout } from "@/lib/logoutAdmin";
 import { supportEmail } from "@/lib/admin-email";
 import { requireBiometricSession } from "@/lib/biometric/session";
@@ -23,6 +23,7 @@ export default async function AdminLoginPage() {
   const email = supportEmail();
 
   if (admin?.verified && !admin.mustChange) redirect("/perfil");
+  if (admin?.registered && !admin.verified) return <AdminAuthentication />;
   if (!admin && await requireBiometricSession().catch(() => null)) {
     redirect("/perfil");
   }
@@ -37,8 +38,8 @@ export default async function AdminLoginPage() {
           </header>
           <div className="auth-panel space-y-5 p-5 sm:p-7">
             {admin.verified ? <ChangeInitialPassword /> : <>
-              {!admin.registered && <p className="text-sm">Solicita a Administración General un código para tu primer dispositivo. Caduca en 15 minutos.</p>}
-              <AdminDeviceButton mode={admin.registered ? "login" : "first"} />
+              <p className="text-sm">Solicita a Administración General un código para tu primer dispositivo. Caduca en 15 minutos.</p>
+              <AdminDeviceButton mode="first" />
             </>}
             <form action={adminLogout}><button className="text-sm underline">Cancelar y cerrar sesión</button></form>
           </div>

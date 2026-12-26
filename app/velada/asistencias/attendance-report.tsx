@@ -1,7 +1,6 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState } from "react"
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -16,7 +15,8 @@ import {
   CalendarDays,
 } from "lucide-react"
 
-import BiometricConfirmButton from "@/components/biometric-confirm-button"
+import AutomaticAccess from "@/components/automatic-access"
+import { readAccess } from "@/lib/biometric/access-client"
 import { prepareAttendanceReport, finishAttendanceReport, type AttendanceRecord, type AttendanceSummary } from "@/lib/asistencia-actions"
 
 function hasLocation(registro: AttendanceRecord) {
@@ -402,28 +402,15 @@ function EmptyState() {
 // ─── Página principal ────────────────────────────────
 
 export default function AttendanceReport() {
-  const [report, setReport] = useState<AttendanceSummary | null>(null)
-  useEffect(() => {
-    if (!report) return
-    const lock = () => setReport(null)
-    const hidden = () => { if (document.hidden) lock() }
-    const timeout = window.setTimeout(lock, 5 * 60 * 1000)
-    window.addEventListener("pagehide", lock)
-    document.addEventListener("visibilitychange", hidden)
-    return () => {
-      window.clearTimeout(timeout)
-      window.removeEventListener("pagehide", lock)
-      document.removeEventListener("visibilitychange", hidden)
-    }
-  }, [report])
-  if (!report) return (
-    <main className="mx-auto max-w-xl space-y-5 p-8">
-      <h1 className="text-2xl font-semibold">Asistencias de Cielos Abiertos</h1>
-      <p>El informe está bloqueado. Verifica tu identidad para ver los registros.</p>
-      <BiometricConfirmButton label="Desbloquear con WebAuthn" prepare={prepareAttendanceReport}
-        finish={finishAttendanceReport} onSuccess={setReport} />
-    </main>
+  return (
+    <AutomaticAccess prepare={() => readAccess(prepareAttendanceReport(), finishAttendanceReport)}
+      lockAfter={5 * 60 * 1000}>
+      {report => <Report report={report} />}
+    </AutomaticAccess>
   )
+}
+
+function Report({ report }: { report: AttendanceSummary }) {
   const { total, registros } = report
 
   const devicesCount = registros.filter(hasDevice).length

@@ -1,6 +1,8 @@
 "use server"
 
 import { prepareOperation, finishOperation } from "@/lib/biometric/operations"
+import { finishAuthentication } from "@/lib/biometric"
+import { assertCampAdminAccess } from "@/lib/auth"
 import type { Assertion } from "@/lib/biometric/operation-types"
 import { extractTicketIdFromQrPayload } from "@/lib/utils"
 import { buildCampRegistration } from "@/lib/repository"
@@ -101,6 +103,12 @@ export async function finishCampRegistration(proof: Assertion) {
   } catch {
     return { ok: false as const, message: `Registro guardado. Conserva tu folio ${registration.ticketId} para consultar el ticket.` }
   }
+}
+
+export async function finishCampAccess(response: Assertion["response"]) {
+  const result = await finishAuthentication(response)
+  if (result.success) await assertCampAdminAccess()
+  return result
 }
 
 export async function prepareCampCheckIn(input: string) {

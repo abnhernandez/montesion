@@ -24,6 +24,14 @@ El servidor normaliza espacios externos, mayúsculas del dominio, puerto predete
 
 En los registros de `/login`, `[BIOMETRIC] invalid_site_config` indica una configuración incompleta o incompatible y `origin_mismatch` indica que la dirección del navegador difiere de la configurada. Ambos se detectan antes de pedir la clave. Después de confirmar en el dispositivo, distinguir `registration_verification_failed` de `biometric_finalize_registration`. El primero indica un rechazo de WebAuthn y el segundo un error de guardado en Supabase. Para diagnosticar basta con el nombre de la etapa y el código de error. Evitar compartir la respuesta del dispositivo.
 
+### Verificación al abrir una página
+
+Con una clave registrada, el inicio de sesión de miembros y administradores abre el aviso del sistema después de validar la contraseña. El primer registro mantiene la comprobación por correo o código de activación. Si se cancela el aviso o el navegador impide abrirlo, aparece la opción de reintentar.
+
+Al visitar `/camp/acceso` se verifica la identidad antes de activar la cámara. El servidor vuelve a comprobar el rol de administrador. En `/velada/asistencias` y `/camp/ticket/[ticketId]` se solicita directamente la firma de lectura correspondiente. El informe vuelve a bloquearse al ocultar la pestaña y a los cinco minutos. La precarga de enlaces no solicita firmas.
+
+Registrar la entrada de una persona, cambiar datos y las demás operaciones de escritura mantienen la revisión y la autorización de cada acción.
+
 ### Perfil de miembro antes de las migraciones
 
 Con el esquema original, PostgREST responde `404 PGRST202` al consultar `biometric_member_profile`. Solo en ese caso, después de validar la identidad y la verificación biométrica, `/perfil` muestra el nombre registrado en Auth, el correo y la fecha de alta. Informa que la edición y la consulta de inscripciones aún no están disponibles y permite cerrar sesión. Una cookie administrativa sin `admin_session_state` no concede acceso al panel.

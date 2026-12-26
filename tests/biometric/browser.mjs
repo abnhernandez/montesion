@@ -57,6 +57,8 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
   proxy.listen(0,"127.0.0.1")
   await once(proxy,"listening")
   const nextServer = spawn(process.execPath,["-e",`
+    // Los workers de rutas dinámicas no deben heredar el script de arranque de -e.
+    process.execArgv.length = 0
     const server = require("node:http").createServer()
     server.listen(0,"127.0.0.1",async()=>{
       const port = server.address().port
@@ -116,6 +118,30 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
       privateKey:privateKey.export({type:"pkcs8",format:"der"}).toString("base64"),
       userHandle:Buffer.from(user).toString("base64"),signCount:0,
     }})
+    // Retener la llamada nativa para comprobar el DOM antes de que Chrome
+    // firme. Al continuar se usa la credencial virtual real del navegador.
+    await page.addInitScript(()=>{
+      const get=navigator.credentials.get.bind(navigator.credentials)
+      window.prompts=0
+      navigator.credentials.get=async options=>{
+        window.prompts++
+        if(sessionStorage.holdPrompt){
+          delete sessionStorage.holdPrompt
+          const approved=await new Promise(resolve=>{window.approve=resolve})
+          delete window.approve
+          if(!approved) throw new DOMException("Cancelled","NotAllowedError")
+        }
+        return get(options)
+      }
+    })
+    const hold=()=>page.evaluate(()=>{sessionStorage.holdPrompt="yes"})
+    const prompt=async(approved=true,expected=1)=>{
+      await page.waitForFunction(()=>!!window.approve)
+      assert.equal(await page.evaluate(()=>window.prompts),expected)
+      assert.equal(await page.locator("dialog[open], main:visible button:visible, header:visible, footer:visible, video").count(),0)
+      assert.equal(await page.getByText("Total de confirmaciones").count(),0)
+      await page.evaluate(value=>window.approve(value),approved)
+    }
     await page.context().addCookies([{name:"montesion_admin_session",url:origin,value:"a".repeat(64)}])
     await page.goto(origin+"/perfil")
     await page.getByRole("heading",{name:"Ana de Auth",exact:true}).waitFor()
@@ -140,13 +166,26 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     console.log("PASS perfil sin RPC, cookie administrativa antigua, sesión sin verificar y denegación sin datos")
     profileMode="full"
     await sql("revoke select on public.profiles from authenticated")
+    await sql("delete from biometric_verified_sessions where session_id=$1",[session])
+    await hold()
+    await page.goto(origin+"/login?mode=verify")
+    await prompt()
+    await page.waitForURL(origin+"/perfil")
+    await hold()
     await page.goto(origin+"/camp/acceso")
+    await prompt()
     await page.getByRole("heading",{name:"Acceso al campamento"}).waitFor()
+    assert.equal((await sql("select count(*) from camp_registrations where checked_in_at is not null"))[0].count,"0")
+    await hold()
+    await page.goto(origin+"/camp/ticket/CMS26-TEST")
+    await prompt()
+    await page.getByText("Registro confirmado",{exact:true}).waitFor()
+    console.log("PASS automatic member login, camp access before camera and signed ticket view")
     await sql("update profiles set role='staff' where id=$1",[user])
     await page.goto(origin+"/camp/acceso")
     await page.waitForURL(origin+"/no-autorizado")
     await page.goto(origin+"/velada/asistencias")
-    await button("Desbloquear con WebAuthn").waitFor()
+    await page.getByText("Total de confirmaciones").waitFor()
     await sql("update profiles set role='member' where id=$1",[user])
     await page.goto(origin+"/velada/asistencias")
     await page.waitForURL(origin+"/no-autorizado")
@@ -177,19 +216,38 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     await button("Autorizar").click()
     await page.getByRole("heading",{name:"Nombre de prueba",exact:true}).waitFor()
     assert.deepEqual(errors,[])
-    assert.equal((await sql("select count(*) from public.biometric_operations where state='consumed'"))[0].count,"2")
+    assert.equal((await sql("select count(*) from public.biometric_operations where state='consumed' and operation like 'profile.%'"))[0].count,"2")
+    await hold()
     await page.goto(origin+"/velada/asistencias")
-    const unlock=button("Desbloquear con WebAuthn")
-    await unlock.waitFor()
+    await prompt(false)
+    await button("Reintentar").waitFor()
     assert.equal(await page.getByText("Total de confirmaciones").count(),0)
-    await unlock.click()
-    await button("Autorizar").click()
+    assert.equal(await page.evaluate(()=>window.prompts),1)
+    await button("Reintentar").click()
     await page.getByText("Total de confirmaciones").waitFor()
+    await hold()
     await page.reload()
-    await unlock.waitFor()
-    assert.equal(await page.getByText("Total de confirmaciones").count(),0)
+    await prompt()
+    await page.getByText("Total de confirmaciones").waitFor()
+    await hold()
+    await page.evaluate(()=>{
+      Object.defineProperty(document,"hidden",{value:true,configurable:true})
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    await page.getByText("Total de confirmaciones").waitFor({state:"detached"})
+    assert.equal(await page.evaluate(()=>window.prompts),1)
+    await page.evaluate(()=>{
+      delete document.hidden
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    await prompt(true,2)
+    await page.getByText("Total de confirmaciones").waitFor()
+    // Una solicitud por visita o reintento, incluso con Strict Mode.
+    const reads=await sql(`select operation,count(*)::int as starts from biometric_operations
+      where operation in ('attendance.read','camp.ticket') group by operation order by operation`)
+    assert.deepEqual(reads,[{operation:"attendance.read",starts:5},{operation:"camp.ticket",starts:1}])
     assert.deepEqual(errors,[])
-    console.log("PASS informe bloqueado antes de la firma y tras recargar")
+    console.log("PASS informe bloqueado hasta la firma, reintento, recarga y regreso a la pestaña sin duplicados")
     console.log("PASS Chrome, Next.js, perfil móvil y escritorio, diálogo, cancelación y dos firmas WebAuthn virtuales")
     await page.context().clearCookies()
     const pass = "Temporary-local-2026"
@@ -211,8 +269,9 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     await button("Actualizar contraseña").click()
     await button("Autorizar").click()
     await page.locator("#admin-usuario").waitFor()
+    await hold()
     await login(next)
-    await button("Verificar dispositivo").click()
+    await prompt()
     await page.waitForURL(origin+"/perfil")
     for (const route of ["/login","/login/admin"]) {
       await page.goto(origin+route)

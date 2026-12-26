@@ -267,6 +267,7 @@ export async function getBiometricStatus() {
     registered,
     verified,
     enrollmentAllowed,
+    retryAfter: Math.max(0, Math.ceil((security.lockedUntil - Date.now()) / 1000)),
     ...security,
   }
 }
@@ -391,7 +392,13 @@ export async function beginAuthentication() {
 
   const siteError = await checkSite()
   if (siteError) return siteError
-  await assertUnlocked(session.user.id)
+  const security = await readSecurity(session.user.id)
+  if (security.locked) {
+    return {
+      ...failure("Acceso temporalmente bloqueado."),
+      retryAfter: Math.ceil((security.lockedUntil - Date.now()) / 1000),
+    }
+  }
 
   const admin = createAdminDb()
 

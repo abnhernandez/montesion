@@ -3,7 +3,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Camera, CameraOff, QrCode, RefreshCcw } from "lucide-react";
 import BiometricConfirmButton from "./biometric-confirm-button";
-import { prepareCampCheckIn, finishCampCheckIn, type CampCheckInResponse } from "@/lib/camp-actions";
+import AutomaticAccess from "./automatic-access";
+import { memberAccess } from "@/lib/biometric/access-client";
+import { finishCampAccess, prepareCampCheckIn, finishCampCheckIn, type CampCheckInResponse } from "@/lib/camp-actions";
 
 type BarcodeDetectorLike = {
   detect(source: ImageBitmapSource): Promise<Array<{ rawValue?: string }>>;
@@ -38,6 +40,19 @@ function getToneClasses(tone: CheckInState["tone"]) {
 }
 
 export default function CampCheckInClient() {
+  return (
+    <AutomaticAccess prepare={() => memberAccess(finishCampAccess)}>
+      {() => (
+        <main className="mx-auto max-w-6xl px-5 py-12 text-white">
+          <h1 className="mb-6 text-2xl font-bold">Acceso al campamento</h1>
+          <CheckInScanner />
+        </main>
+      )}
+    </AutomaticAccess>
+  );
+}
+
+function CheckInScanner() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const detectorRef = useRef<BarcodeDetectorLike | null>(null);

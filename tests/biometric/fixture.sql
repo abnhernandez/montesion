@@ -16,7 +16,9 @@ create table public.biometric_enrollment_grants(session_id uuid,user_id uuid,exp
 -- El runner configura el acceso de prueba de service_role tras verificar las políticas originales.
 create policy fixture_read_security on public.biometric_security for select to service_role using(true);
 create policy fixture_read_grants on public.biometric_enrollment_grants for select to service_role using(true);
-create table public.biometric_challenges(user_id uuid);
+create table public.biometric_challenges(user_id uuid,session_id uuid,purpose text,challenge text,expires_at timestamptz,
+  primary key(user_id,session_id,purpose));
+create policy fixture_challenges on public.biometric_challenges for all to service_role using(true) with check(true);
 -- Doble del contrato ya instalado. Solo en la base desechable del runner.
 create table public.biometric_operations(
   id uuid primary key,user_id uuid not null,session_id uuid not null,
@@ -120,6 +122,16 @@ create table public.resenas(id uuid primary key default gen_random_uuid(),autor 
   fecha_publicacion timestamptz,fuente text,url_fuente text,avatar_url text,visible boolean,orden int,fecha_relativa text);
 
 -- Dobles de las RPC que no están versionadas en el repositorio.
+create function public.biometric_finalize_authentication(p_user_id uuid,p_session_id uuid,p_credential_id text,
+  p_previous_counter bigint,p_new_counter bigint) returns jsonb language plpgsql security definer set search_path='' as $$
+begin
+  update public.biometric_credentials set counter=p_new_counter where id=p_credential_id
+    and user_id=p_user_id and counter=p_previous_counter and p_new_counter>counter;
+  if not found then raise exception 'Invalid test signature counter'; end if;
+  insert into public.biometric_verified_sessions values(p_user_id,p_session_id,p_credential_id,now(),now()+interval '1 hour')
+    on conflict(session_id) do update set verified_at=now();
+  return '{"locked":false,"attempts":0}';
+end $$;
 create function public.biometric_attempt(p_user_id uuid,p_success boolean) returns jsonb language plpgsql as $$
 begin
   update public.biometric_security set failed_attempts=failed_attempts+1,

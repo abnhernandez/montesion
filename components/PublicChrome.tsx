@@ -22,13 +22,15 @@ export default function PublicChrome({
     pathname.startsWith("/admin/");
   const isAuth = pathname === "/login" || pathname.startsWith("/login/");
   const isSchool = pathname.startsWith("/iglesias/");
+  const requiresDevice = pathname === "/camp/acceso" ||
+    pathname === "/velada/asistencias" || pathname.startsWith("/camp/ticket/");
 
   if (isAdmin || isAuth || isSchool) {
     return <>{children}</>;
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-black text-white">
+    <div className={`min-h-screen flex-col bg-black text-white ${requiresDevice ? "hidden has-[[data-access-ready]]:flex" : "flex"}`}>
       {navbar}
 
       <main className="flex-1">

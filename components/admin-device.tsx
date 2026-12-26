@@ -3,15 +3,35 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Fingerprint, LoaderCircle } from "lucide-react"
-import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
+import { startRegistration } from "@simplewebauthn/browser"
 import {
   startAdminRegistration, finishAdminRegistration, startAdminAuthentication,
   finishAdminAuthentication, cancelAdminChallenge,
 } from "@/lib/biometric/admin-actions"
 import AdminConfirmButton from "./admin-confirm-button"
+import AutomaticAccess, { type AccessRequest } from "./automatic-access"
+import { adminLogout } from "@/lib/logoutAdmin"
 import type { AdminDevice } from "@/lib/session"
 
-type Mode = "first" | "login" | "additional"
+type Mode = "first" | "additional"
+
+async function adminAccess(): Promise<AccessRequest<true>> {
+  const options = await startAdminAuthentication()
+  return {
+    ok: true,
+    options,
+    finish: async response => await finishAdminAuthentication(response)
+      ? { ok: true, value: true }
+      : { ok: false, message: "No se pudo verificar el dispositivo." },
+    cancel: denied => cancelAdminChallenge(options.challenge, denied),
+  }
+}
+
+export function AdminAuthentication() {
+  return <AutomaticAccess prepare={adminAccess}
+    onVerified={() => window.location.replace("/login/admin")}
+    exit={<form action={adminLogout}><button className="underline">Cancelar y cerrar sesión</button></form>} />
+}
 
 export function AdminDeviceButton({ mode, size = 24, className = "" }: {
   mode: Mode; size?: number; className?: string
@@ -30,23 +50,12 @@ export function AdminDeviceButton({ mode, size = 24, className = "" }: {
         setMessage("Usa un navegador compatible con WebAuthn en una conexión segura.")
         return
       }
-      if (mode !== "login") {
-        const options = await startAdminRegistration(code)
-        challenge = options.challenge
-        const response = await startRegistration({ optionsJSON: options })
-        if (!await finishAdminRegistration(response)) throw new Error()
-        challenge = ""
-        setCode("")
-        if (mode === "additional") {
-          router.refresh()
-          return
-        }
-      }
-      const options = await startAdminAuthentication()
+      const options = await startAdminRegistration(code)
       challenge = options.challenge
-      const response = await startAuthentication({ optionsJSON: options })
-      if (!await finishAdminAuthentication(response)) throw new Error()
-      window.location.replace("/login/admin")
+      const response = await startRegistration({ optionsJSON: options })
+      if (!await finishAdminRegistration(response)) throw new Error()
+      setCode("")
+      router.refresh()
     } catch (error) {
       if (challenge) await cancelAdminChallenge(challenge, error instanceof Error && error.name === "NotAllowedError").catch(() => null)
       setMessage("No se completó la verificación. Revisa el código o el dispositivo. Tras varios intentos, espera un minuto.")
@@ -64,7 +73,7 @@ export function AdminDeviceButton({ mode, size = 24, className = "" }: {
       className={mode === "additional" ? "rounded-full bg-zinc-100 dark:bg-zinc-800 " + className : "auth-button"}>
       {busy ? <LoaderCircle aria-hidden size={size} className="animate-spin" /> : <Fingerprint aria-hidden size={size} />}
       <span className={mode === "additional" ? "sr-only" : ""}>
-        {mode === "first" ? "Registrar y verificar dispositivo" : mode === "login" ? "Verificar dispositivo" : "Registrar otro dispositivo"}
+        {mode === "first" ? "Registrar y verificar dispositivo" : "Registrar otro dispositivo"}
       </span>
     </button>
     {message && <p role="alert" className="max-w-56 text-sm text-red-600">{message}</p>}

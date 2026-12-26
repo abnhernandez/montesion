@@ -12,12 +12,9 @@ async function Access() {
     if (error instanceof CampAuthError && error.status === 401) redirect("/login")
     redirect("/no-autorizado")
   }
-  return <main className="mx-auto max-w-6xl px-5 py-12 text-white">
-    <h1 className="mb-6 text-2xl font-bold">Acceso al campamento</h1>
-    <CampCheckInClient />
-  </main>
+  return <CampCheckInClient />
 }
 
 export default function CampAccessPage() {
-  return <Suspense fallback={<p role="status">Verificando acceso…</p>}><Access /></Suspense>
+  return <Suspense fallback={null}><Access /></Suspense>
 }
