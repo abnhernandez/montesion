@@ -10,6 +10,20 @@ La consulta inicial a Auth mostró correo habilitado, registro cerrado y confirm
 
 Al enviar el registro, el servidor comprueba la configuración pública antes de crear la cuenta. Si Auth devuelve una sesión automática tampoco se autoriza el alta de credenciales. El inicio de sesión y la recuperación de cuentas existentes no dependen de que esté abierto el registro.
 
+### Claves de seguridad en producción
+
+Para [el login de Monte Sion](https://montesion-kfcw.vercel.app/login), revisar estas variables de servidor en **Production** de Vercel. Si cambian, [hacer un nuevo despliegue](https://vercel.com/docs/environment-variables/managing-environment-variables).
+
+```dotenv
+WEBAUTHN_ORIGIN=https://montesion-kfcw.vercel.app
+WEBAUTHN_RP_ID=montesion-kfcw.vercel.app
+WEBAUTHN_RP_NAME=Monte Sion Atzompa
+```
+
+El servidor normaliza espacios externos, mayúsculas del dominio, puerto predeterminado y barra final. Si falta el origen o apunta a localhost, solo en producción de Vercel se toma el dominio de [`VERCEL_PROJECT_PRODUCTION_URL`](https://vercel.com/docs/environment-variables/system-environment-variables#vercel_project_production_url) cuando está disponible. El RP ID por defecto es el nombre del host. Mantener el [RP ID de las claves existentes](https://developer.mozilla.org/en-US/docs/Web/API/PublicKeyCredentialCreationOptions#rp) cuando se cambie de dominio.
+
+En los registros de `/login`, `[BIOMETRIC] invalid_site_config` indica una configuración incompleta o incompatible y `origin_mismatch` indica que la dirección del navegador difiere de la configurada. Ambos se detectan antes de pedir la clave. Después de confirmar en el dispositivo, distinguir `registration_verification_failed` de `biometric_finalize_registration`. El primero indica un rechazo de WebAuthn y el segundo un error de guardado en Supabase. Para diagnosticar basta con el nombre de la etapa y el código de error. Evitar compartir la respuesta del dispositivo.
+
 ### Perfil de miembro antes de las migraciones
 
 Con el esquema original, PostgREST responde `404 PGRST202` al consultar `biometric_member_profile`. Solo en ese caso, después de validar la identidad y la verificación biométrica, `/perfil` muestra el nombre registrado en Auth, el correo y la fecha de alta. Informa que la edición y la consulta de inscripciones aún no están disponibles y permite cerrar sesión. Una cookie administrativa sin `admin_session_state` no concede acceso al panel.

@@ -109,10 +109,14 @@ export default function BiometricLogin({ onVerified }: Props) {
         throw new Error("WebAuthn no disponible.")
       }
 
-      const options = await beginAuthentication()
+      const start = await beginAuthentication()
+      if (!start.success) {
+        setMessage(start.message)
+        return
+      }
 
       const response = await startAuthentication({
-        optionsJSON: options,
+        optionsJSON: start.options,
       }).catch(async (error: unknown) => {
         if (error instanceof Error && error.name === "NotAllowedError") {
           await reportBiometricFailure("authentication")
@@ -123,7 +127,7 @@ export default function BiometricLogin({ onVerified }: Props) {
       const result = await finishAuthentication(response)
 
       if (!result.success) {
-        setMessage("No se pudo confirmar tu identidad.")
+        setMessage("message" in result ? result.message : "No se pudo confirmar tu identidad.")
         return
       }
 

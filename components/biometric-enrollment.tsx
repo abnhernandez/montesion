@@ -15,14 +15,8 @@ import {
   LockKeyhole,
 } from "lucide-react"
 
-import { startRegistration } from "@simplewebauthn/browser"
-
-import {
-  getBiometricStatus,
-  beginRegistration,
-  finishRegistration,
-  reportBiometricFailure,
-} from "@/lib/biometric"
+import { getBiometricStatus } from "@/lib/biometric"
+import { enrollMemberDevice } from "@/lib/biometric/enroll-client"
 
 import {
   requestEnrollmentCode,
@@ -173,26 +167,10 @@ export default function BiometricEnrollment({
     let completed = false
 
     try {
-      if (!window.isSecureContext || !window.PublicKeyCredential) {
-        throw new Error("Este navegador no permite WebAuthn.")
-      }
-
-      const options = await beginRegistration()
-
-      const response = await startRegistration({
-        optionsJSON: options,
-      }).catch(async (error: unknown) => {
-        if (error instanceof Error && error.name === "NotAllowedError") {
-          await reportBiometricFailure("registration")
-        }
-
-        throw error
-      })
-
-      const result = await finishRegistration(response)
+      const result = await enrollMemberDevice()
 
       if (!result.success) {
-        setMessage("No se pudo registrar la credencial.")
+        setMessage(result.message)
         return
       }
 
@@ -201,12 +179,8 @@ export default function BiometricEnrollment({
       // Registrar no concede acceso. La siguiente pantalla utiliza
       // beginAuthentication y finishAuthentication como segundo factor.
       onEnrolled()
-    } catch (error) {
-      setMessage(
-        error instanceof Error && error.name === "NotAllowedError"
-          ? "Operación cancelada o no autorizada."
-          : "No se pudo configurar la credencial de seguridad.",
-      )
+    } catch {
+      setMessage("No se pudo completar la configuración. Comprueba tu conexión y vuelve a intentarlo.")
     } finally {
       if (!completed) await refresh()
 

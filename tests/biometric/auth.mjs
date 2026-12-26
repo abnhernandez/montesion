@@ -3,10 +3,36 @@ import { randomBytes } from "node:crypto"
 
 // No se inicia ninguna sesión externa. Se comprueban las acciones reales y la
 // firma de SimpleWebAuthn usando transportes de Auth y cookies en memoria.
-export async function testAuth({ loadServer, user, session, cred, cose, proof, rpID, origin }) {
+export async function testAuth({ loadServer, user, session, cred, cose, proof, registrationProof, rpID, origin }) {
   process.env.NEXT_PUBLIC_SUPABASE_URL = origin
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "local"
   process.env.BIOMETRIC_RECOVERY_SECRET = randomBytes(32).toString("hex")
+  process.env.VERCEL_PROJECT_PRODUCTION_URL = "montesion-kfcw.vercel.app"
+  process.env.VERCEL_ENV = "production"
+  process.env.WEBAUTHN_RP_ID = "localhost"
+  process.env.WEBAUTHN_ORIGIN = "http://localhost:3000"
+  const config = () => loadServer("lib/biometric/config.ts",{}).BIOMETRIC_CONFIG
+  assert.equal(config().origin,"https://montesion-kfcw.vercel.app")
+  assert.equal(config().rpID,"montesion-kfcw.vercel.app")
+  delete process.env.WEBAUTHN_ORIGIN
+  delete process.env.WEBAUTHN_RP_ID
+  assert.equal(config().origin,"https://montesion-kfcw.vercel.app")
+  process.env.VERCEL_ENV = "preview"
+  process.env.VERCEL_URL = "preview.invalid"
+  assert.equal(config().origin,"")
+  process.env.VERCEL_ENV = "production"
+  process.env.WEBAUTHN_ORIGIN = "http://test.invalid"
+  assert.equal(config().origin,"")
+  process.env.WEBAUTHN_ORIGIN = "https://test.invalid"
+  assert.equal(config().rpID,rpID)
+  process.env.WEBAUTHN_ORIGIN = "https://another.invalid/"
+  process.env.WEBAUTHN_RP_ID = rpID
+  assert.equal(config().origin,"")
+  process.env.WEBAUTHN_ORIGIN = " "+origin+":443/ "
+  assert.equal(config().origin,origin)
+  let requestOrigin = origin
+  let failures = 0
+  let saveError = null
   const email = "ana@test.invalid"
   const account = { id:user, email, email_confirmed_at:new Date().toISOString() }
   const claims = { sub:user, session_id:session, amr:[{method:"password"}] }
@@ -45,7 +71,12 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
         switch(table) {
         case "biometric_credentials":return {id:cred,public_key:cose,counter:0,transports:[]}
         case "biometric_password_recoveries":return {...recovery}
-        case "biometric_challenges":return {challenge}
+        case "biometric_enrollment_grants":return granted?{session_id:session}:null
+        case "biometric_challenges":{
+          const saved = challenge
+          challenge = undefined
+          return saved ? {challenge:saved} : null
+        }
         case "biometric_security":return {failed_attempts:0,locked_until:null}
         default:return null
         }
@@ -65,6 +96,19 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
     },
     async rpc(name,args) {
       switch(name){
+      case "biometric_attempt":
+        assert.equal(args.p_success,false)
+        return {data:{locked:false,attempts:++failures}}
+      case "biometric_finalize_registration":
+        assert(granted && !registered)
+        assert.equal(args.p_session_id,session)
+        assert.equal(args.p_user_id,user)
+        assert.equal(args.p_credential_id,cred)
+        assert.equal(args.p_public_key,cose)
+        if(saveError) return {error:saveError}
+        granted=false
+        registered=true
+        return {data:true}
       case "biometric_recovery_start":
         recovery={...args,token_hash:args.p_token_hash,email,state:"email",expires_at:new Date(Date.now()+60000).toISOString()}
         return {data:true}
@@ -80,9 +124,10 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
   const mocks = {
     "@/lib/supabase/admin":{createAdminDb:()=>db},
     "@/lib/supabase/server":{createSupabaseServerClient:async()=>db},
-    "@/lib/biometric/config":{BIOMETRIC_CONFIG:{rpID,origin,challengeDuration:120000}},
+    "@/lib/biometric/config":{BIOMETRIC_CONFIG:config()},
     "@supabase/supabase-js":{createClient:()=>db},
-    "next/headers":{cookies:async()=>({set:(_name,value)=>{cookie=value},get:()=>({value:cookie})})},
+    "next/headers":{headers:async()=>new Headers({origin:requestOrigin}),
+      cookies:async()=>({set:(_name,value)=>{cookie=value},get:()=>({value:cookie})})},
   }
   mocks["@/lib/biometric/session"]=loadServer("lib/biometric/session.ts",mocks)
   const login=loadServer("lib/login-actions.ts",mocks)
@@ -133,11 +178,41 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
     console.warn=originalWarn
   }
   console.log("PASS existing member access with closed registration, signup settings, login diagnostics and log privacy")
+  assert.match((await biometric.beginRegistration()).message,/código de correo/)
   assert.equal((await registration.confirmRegistration(form)).next,"enroll")
   assert(granted)
-  registered=true
+  requestOrigin="https://other.invalid"
+  assert.match((await biometric.beginRegistration()).message,/dirección/)
+  assert.equal(challenge,undefined)
+  assert.equal(failures,0)
+  requestOrigin=origin
+  const first=await biometric.beginRegistration()
+  assert.equal(first.options.rp.id,rpID)
+  assert.equal(first.options.authenticatorSelection.userVerification,"required")
+  const wrongOrigin=registrationProof(first.options,cred,"https://other.invalid")
+  assert.equal((await biometric.finishRegistration(wrongOrigin)).success,false)
+  assert.equal(failures,1)
+  assert(!registered)
+  assert.match((await biometric.finishRegistration(wrongOrigin)).message,/ya se utilizó/)
+  const second=await biometric.beginRegistration()
+  saveError={code:"PGRST202",message:email+" "+cred}
+  const originalError=console.error
+  try {
+    console.error=(...args)=>logs.push(args)
+    const failed=await biometric.finishRegistration(registrationProof(second.options,cred))
+    assert.match(failed.message,/guardar la clave/)
+    assert.deepEqual(logs.at(-1),["[BIOMETRIC] biometric_finalize_registration",{code:"PGRST202"}])
+    assert(!registered && granted && failures===1)
+  } finally {
+    console.error=originalError
+    saveError=null
+  }
+  const retry=await biometric.beginRegistration()
+  assert((await biometric.finishRegistration(registrationProof(retry.options,cred))).success)
+  assert(registered && !granted)
+  console.log("PASS production site, origin validation before and after approval, single-use challenge and member registration")
   assert((await login.signInWithCredentials(form)).requiresBiometric)
-  const options=await biometric.beginAuthentication()
+  const {options}=await biometric.beginAuthentication()
   assert((await biometric.finishAuthentication(proof({options}).response)).success)
   assert((await recoveryActions.requestPasswordRecovery(form)).success)
   assert((await recoveryActions.confirmPasswordRecoveryEmail(form)).success)

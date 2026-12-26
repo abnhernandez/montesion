@@ -1,9 +1,8 @@
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
 import bcrypt from "bcryptjs"
-import { isoCBOR } from "@simplewebauthn/server/helpers"
 
-export async function testAdmin({loadServer,sql,one,owner,staff,admin,cred,cose,proof,origin,rpID,binding,ops,storage,hash}) {
+export async function testAdmin({loadServer,sql,one,owner,staff,admin,cred,cose,registrationProof,proof,origin,rpID,binding,ops,storage,hash}) {
   const id = randomBytes(32).toString("base64url")
   const pass = randomBytes(24).toString("base64url")
   const encoded = await bcrypt.hash(pass,10)
@@ -57,14 +56,6 @@ export async function testAdmin({loadServer,sql,one,owner,staff,admin,cred,cose,
     output.response.id=output.response.rawId=id
     return output
   }
-  function registration(options, key=id) {
-    const clientDataJSON=Buffer.from(JSON.stringify({challenge:options.challenge,type:"webauthn.create",origin,crossOrigin:false})).toString("base64url")
-    const credentialId=Buffer.from(key,"base64url")
-    const authData=Buffer.concat([hash(rpID),Buffer.from([69,0,0,0,0]),Buffer.alloc(16),
-      Buffer.from([0,credentialId.length]),credentialId,Buffer.from(cose,"base64url")])
-    const attestationObject=Buffer.from(isoCBOR.encode(new Map([["fmt","none"],["attStmt",new Map()],["authData",authData]]))).toString("base64url")
-    return {id:key,rawId:key,type:"public-key",clientExtensionResults:{},response:{clientDataJSON,attestationObject,transports:["internal"]}}
-  }
   const signIn=async()=>{
     assert((await access()).success)
     const pending=cookie
@@ -110,7 +101,7 @@ export async function testAdmin({loadServer,sql,one,owner,staff,admin,cred,cose,
   const {code}=await one("select bio_tx.issue_admin_enrollment('owner') code")
   const options=await auth.registerOptions(code)
   assert.equal(options.user.name,"owner")
-  const registered=registration(options)
+  const registered=registrationProof(options,id)
   assert(await auth.registerDevice(registered))
   assert.equal(await auth.registerDevice(registered),false)
   await assert.rejects(auth.registerOptions(code))
@@ -171,7 +162,7 @@ export async function testAdmin({loadServer,sql,one,owner,staff,admin,cred,cose,
   await complete("admin.enroll")
   const extra=randomBytes(32).toString("base64url")
   const second=await auth.registerOptions("")
-  assert(await auth.registerDevice(registration(second,extra)))
+  assert(await auth.registerDevice(registrationProof(second,extra)))
   await assert.rejects(auth.registerOptions(""))
   const devices=(await state()).devices
   assert.equal(devices.length,2)

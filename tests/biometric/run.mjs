@@ -52,6 +52,15 @@ function proof(op, overrides = {}) {
       signature: signature.toString("base64url"), userHandle: Buffer.from(overrides.handle ?? user).toString("base64url") } } }
 }
 
+function registrationProof(options, key, site = origin) {
+  const clientDataJSON=Buffer.from(JSON.stringify({challenge:options.challenge,type:"webauthn.create",origin:site,crossOrigin:false})).toString("base64url")
+  const credentialId=Buffer.from(key,"base64url")
+  const authData=Buffer.concat([hash(rpID),Buffer.from([69,0,0,0,0]),Buffer.alloc(16),
+    Buffer.from([0,credentialId.length]),credentialId,Buffer.from(cose,"base64url")])
+  const attestationObject=Buffer.from(isoCBOR.encode(new Map([["fmt","none"],["attStmt",new Map()],["authData",authData]]))).toString("base64url")
+  return {id:key,rawId:key,type:"public-key",clientExtensionResults:{},response:{clientDataJSON,attestationObject,transports:["internal"]}}
+}
+
 // Carga las funciones reales del proyecto aislando solo el contexto de Next.
 export function loadServer(path, mocks) {
   const { outputText } = ts.transpileModule(readFileSync(path, "utf8"), {
@@ -372,7 +381,7 @@ async function run() {
   console.log("PASS route, authorized registrations, ownership, attendance and check-in")
 
   await resetLimit()
-  await testAdmin({loadServer,sql,one,owner,staff,admin,cred,cose,proof,origin,rpID,binding,ops,storage,hash})
+  await testAdmin({loadServer,sql,one,owner,staff,admin,cred,cose,registrationProof,proof,origin,rpID,binding,ops,storage,hash})
   assert.equal(uploads,1)
   await resetLimit()
   const a=await begin("profile.confirm")
@@ -413,7 +422,7 @@ try {
   await setup()
   if(!process.env.MONTE_SION_CHROME){
     await run()
-    await testAuth({ loadServer, user, session, cred, cose, proof, rpID, origin })
+    await testAuth({ loadServer, user, session, cred, cose, proof, registrationProof, rpID, origin })
   }
 } finally {
   rest?.kill()

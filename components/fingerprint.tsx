@@ -11,14 +11,8 @@ import {
 import { AdminDeviceButton } from "./admin-device"
 import AdminConfirmButton from "./admin-confirm-button"
 import { useRouter } from "next/navigation"
-import { startRegistration } from "@simplewebauthn/browser"
-
-import {
-  getBiometricStatus,
-  beginRegistration,
-  finishRegistration,
-  reportBiometricFailure,
-} from "@/lib/biometric"
+import { getBiometricStatus } from "@/lib/biometric"
+import { enrollMemberDevice } from "@/lib/biometric/enroll-client"
 
 type Security = Awaited<
   ReturnType<typeof getBiometricStatus>
@@ -129,15 +123,6 @@ function MemberFingerprint({
     setMessage("")
 
     try {
-      if (
-        !window.isSecureContext ||
-        !window.PublicKeyCredential
-      ) {
-        throw new Error(
-          "WebAuthn no está disponible."
-        )
-      }
-
       // Consultar nuevamente el estado real.
 
       const current = await refresh()
@@ -152,48 +137,19 @@ function MemberFingerprint({
         return
       }
 
-      // Generar desafío desde el servidor.
-
-      const options = await beginRegistration()
-
-      // Abrir la interfaz nativa del dispositivo.
-
-      const response = await startRegistration({
-        optionsJSON: options,
-      }).catch(async (error: unknown) => {
-        if (
-          error instanceof Error &&
-          error.name === "NotAllowedError"
-        ) {
-          await reportBiometricFailure(
-            "registration"
-          )
-        }
-
-        throw error
-      })
-
-      // Verificar y almacenar la credencial.
-
-      const result = await finishRegistration(
-        response
-      )
+      const result = await enrollMemberDevice()
 
       if (!result.success) {
-        throw new Error(
-          "No se pudo registrar la credencial."
-        )
+        setMessage(result.message)
+        onError?.(result.message)
+        return
       }
 
       setMessage("Credencial registrada.")
 
       onSuccess?.()
-    } catch (error) {
-      const text =
-        error instanceof Error &&
-        error.name === "NotAllowedError"
-          ? "Operación cancelada o no autorizada."
-          : "No se pudo configurar el acceso."
+    } catch {
+      const text = "No se pudo configurar el acceso."
 
       setMessage(text)
 

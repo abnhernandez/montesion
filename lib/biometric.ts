@@ -1,5 +1,6 @@
 "use server"
 
+import { headers } from "next/headers"
 import {
   generateRegistrationOptions,
   verifyRegistrationResponse,
@@ -25,9 +26,6 @@ type Purpose = "registration" | "authentication"
 
 type DatabaseError = {
   code?: string
-  message?: string
-  details?: string | null
-  hint?: string | null
 }
 
 type SecurityState = {
@@ -41,15 +39,30 @@ function handleDatabaseError(
   error: DatabaseError,
   publicMessage: string,
 ): never {
-  console.error(`[BIOMETRIC] ${operation}`, {
-    code: error.code ?? "UNKNOWN",
-    message: error.message ?? "Unknown error",
-    details: error.details ?? null,
-    hint: error.hint ?? null,
-  })
+  console.error(`[BIOMETRIC] ${operation}`, { code: error.code ?? "UNKNOWN" })
 
   throw new Error(publicMessage)
 }
+
+function failure(message: string) {
+  return { success: false as const, message }
+}
+
+async function checkSite() {
+  const origin = (await headers()).get("origin")
+  if (!config.origin || !config.rpID) {
+    console.error("[BIOMETRIC] invalid_site_config")
+    return failure("El acceso con clave de seguridad no está configurado para este sitio. Contacta con soporte.")
+  }
+  if (origin !== config.origin) {
+    console.warn("[BIOMETRIC] origin_mismatch")
+    return failure("Esta dirección no está habilitada para usar la clave de seguridad. Abre el sitio oficial o contacta con soporte.")
+  }
+  return null
+}
+
+const expiredGrant = failure("La autorización caducó. Solicita otro código de correo.")
+const expiredChallenge = failure("La solicitud venció o ya se utilizó. Vuelve a intentarlo.")
 
 function parseSecurity(data: unknown): SecurityState {
   if (!data || typeof data !== "object") {
@@ -175,11 +188,7 @@ async function consumeChallenge(
     )
   }
 
-  if (!data) {
-    throw new Error("Desafío inválido, utilizado o expirado.")
-  }
-
-  return data.challenge
+  return data?.challenge ?? null
 }
 
 async function failedAttempt(userId: string) {
@@ -228,12 +237,6 @@ async function canEnroll(session: PasswordSession) {
   return Boolean(data)
 }
 
-async function assertEnrollmentAllowed(session: PasswordSession) {
-  if (!(await canEnroll(session))) {
-    throw new Error("Debes completar la autorización de alta biométrica.")
-  }
-}
-
 export async function getBiometricStatus() {
   const session = await requirePasswordSession()
   const admin = createAdminDb()
@@ -271,8 +274,10 @@ export async function getBiometricStatus() {
 export async function beginRegistration() {
   const session = await requirePasswordSession()
 
+  const siteError = await checkSite()
+  if (siteError) return siteError
   await assertUnlocked(session.user.id)
-  await assertEnrollmentAllowed(session)
+  if (!(await canEnroll(session))) return expiredGrant
 
   const admin = createAdminDb()
 
@@ -291,7 +296,7 @@ export async function beginRegistration() {
   }
 
   if (data?.length) {
-    throw new Error("Ya tienes una credencial registrada.")
+    return failure("Ya tienes una credencial registrada. Continúa con la verificación.")
   }
 
   const options = await generateRegistrationOptions({
@@ -311,7 +316,7 @@ export async function beginRegistration() {
 
   await saveChallenge(session, "registration", options.challenge)
 
-  return options
+  return { success: true as const, options }
 }
 
 export async function finishRegistration(
@@ -319,10 +324,13 @@ export async function finishRegistration(
 ) {
   const session = await requirePasswordSession()
 
+  const siteError = await checkSite()
+  if (siteError) return siteError
   await assertUnlocked(session.user.id)
-  await assertEnrollmentAllowed(session)
+  if (!(await canEnroll(session))) return expiredGrant
 
   const challenge = await consumeChallenge(session, "registration")
+  if (!challenge) return expiredChallenge
 
   const verification = await (async () => {
     try {
@@ -339,8 +347,9 @@ export async function finishRegistration(
   })()
 
   if (!verification?.verified || !verification.registrationInfo) {
+    console.warn("[BIOMETRIC] registration_verification_failed")
     await failedAttempt(session.user.id)
-    throw new Error("No se pudo verificar la credencial.")
+    return failure("No se pudo validar la respuesta del dispositivo. Vuelve a intentarlo desde una sola pestaña.")
   }
 
   const {
@@ -366,23 +375,22 @@ export async function finishRegistration(
   )
 
   if (error) {
-    handleDatabaseError(
-      "biometric_finalize_registration",
-      error,
-      "No se pudo guardar la credencial.",
-    )
+    console.error("[BIOMETRIC] biometric_finalize_registration", { code: error.code })
+    return failure("No se pudo guardar la clave de seguridad. Inténtalo más tarde.")
   }
 
   if (data !== true) {
-    throw new Error("La autorización de alta ya no es válida.")
+    return expiredGrant
   }
 
-  return { success: true }
+  return { success: true as const }
 }
 
 export async function beginAuthentication() {
   const session = await requirePasswordSession()
 
+  const siteError = await checkSite()
+  if (siteError) return siteError
   await assertUnlocked(session.user.id)
 
   const admin = createAdminDb()
@@ -416,7 +424,7 @@ export async function beginAuthentication() {
 
   await saveChallenge(session, "authentication", options.challenge)
 
-  return options
+  return { success: true as const, options }
 }
 
 export async function finishAuthentication(
@@ -424,9 +432,12 @@ export async function finishAuthentication(
 ) {
   const session = await requirePasswordSession()
 
+  const siteError = await checkSite()
+  if (siteError) return siteError
   await assertUnlocked(session.user.id)
 
   const challenge = await consumeChallenge(session, "authentication")
+  if (!challenge) return expiredChallenge
   const admin = createAdminDb()
 
   const { data: credential, error } = await admin
@@ -519,8 +530,10 @@ export async function reportBiometricFailure(purpose: Purpose) {
 
   const session = await requirePasswordSession()
 
+  const siteError = await checkSite()
+  if (siteError) return siteError
   await assertUnlocked(session.user.id)
-  await consumeChallenge(session, purpose)
+  if (!(await consumeChallenge(session, purpose))) return expiredChallenge
 
   return failedAttempt(session.user.id)
 }
