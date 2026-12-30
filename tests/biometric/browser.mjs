@@ -21,6 +21,8 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
   const sessionData = {user:account,access_token:access,refresh_token:"local",token_type:"bearer",
     expires_at:Math.floor(Date.now()/1000)+600,expires_in:600}
   let profileMode="missing"
+  let confirmationRequired=false
+  let resendAttempts=0
   const proxy = createServer((req,res)=>{
     if (req.url==="/auth/v1/settings") {
       return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
@@ -29,8 +31,18 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     }
     if (req.url==="/auth/v1/token?grant_type=password") {
       return res.writeHead(400,{"Content-Type":"application/json"}).end(JSON.stringify({
-        code:400,error_code:"invalid_credentials",msg:"Invalid login credentials",
+        code:400,error_code:confirmationRequired?"email_not_confirmed":"invalid_credentials",msg:"Login failed",
       }))
+    }
+    if(req.url==="/rest/v1/rpc/biometric_recovery_start"){
+      return res.writeHead(200,{"Content-Type":"application/json"}).end("true")
+    }
+    if(req.url==="/auth/v1/resend" || req.url==="/auth/v1/recover"){
+      if(req.url==="/auth/v1/resend" && ++resendAttempts>1){
+        return res.writeHead(200,{"Content-Type":"application/json"}).end("{}")
+      }
+      return res.writeHead(500,{"Content-Type":"application/json","sb-request-id":"aaaa1111-0000-0000-0000-111111111111"})
+        .end(JSON.stringify({code:"unexpected_failure",msg:"Error sending recovery email"}))
     }
     if(req.url === "/auth/v1/user" && req.headers.authorization === "Bearer "+access){
       res.writeHead(200,{"Content-Type":"application/json"})
@@ -92,7 +104,11 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     await button("¿Olvidaste tu contraseña?").click()
     await page.waitForURL(origin+"/login?mode=forgot")
     await page.getByText(/Si tu correo está registrado, recibirás un código/).waitFor()
-    await button("Enviar código").waitFor()
+    await page.locator("#recovery-email").fill(account.email)
+    await button("Enviar código").click()
+    await page.getByText(/No se pudo enviar el código por correo.*Referencia 11111111/).waitFor()
+    assert.equal((await page.context().cookies()).some(c=>c.name==="monte_recovery"),false)
+    assert.equal(page.url(),origin+"/login?mode=forgot")
     await button("Volver al inicio de sesión").click()
     await page.waitForURL(origin+"/login")
     await button("Regístrate").click()
@@ -105,6 +121,24 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     await button("Volver al inicio de sesión").click()
     await page.locator("#login-email").waitFor()
     console.log("PASS browser distinguishes a rejected member password from closed registration")
+    confirmationRequired=true
+    await page.locator("#login-email").fill(account.email)
+    await page.locator("#login-password").fill("local-pending")
+    await button("Continuar").click()
+    await page.locator("#register-code").waitFor()
+    assert(!page.url().includes(account.email))
+    assert.equal(await page.locator("#confirm-email-password").inputValue(),"")
+    assert.equal(resendAttempts,0)
+    await button("Reenviar código").click()
+    await page.getByText(/No se pudo enviar el código por correo/).waitFor()
+    assert.equal(resendAttempts,1)
+    await button("Reenviar código").click()
+    await page.getByText(/Si hay un registro pendiente/).waitFor()
+    assert.equal(resendAttempts,2)
+    await button("Volver al inicio de sesión").click()
+    await page.locator("#login-email").waitFor()
+    confirmationRequired=false
+    console.log("PASS Chrome recovery and resend HTTP 500, resume pending signup without duplicate email")
     await page.context().addCookies([{name:"sb-127-auth-token",url:origin,
       value:"base64-"+Buffer.from(JSON.stringify(sessionData)).toString("base64url")}])
     const cdp=await page.context().newCDPSession(page)

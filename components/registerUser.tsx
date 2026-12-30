@@ -22,6 +22,7 @@ import {
 import BiometricEnrollment from "@/components/biometric-enrollment"
 
 type RegisterUserProps = {
+  pendingEmail?: string
   onBack: () => void
   onPasswordVerified: () => void
 }
@@ -38,11 +39,12 @@ const buttonClass =
   "flex h-13 w-full items-center justify-center gap-2.5 rounded-full bg-foreground px-5 text-sm font-medium text-background transition-all hover:opacity-85 active:scale-[0.98] disabled:cursor-wait disabled:opacity-50"
 
 export default function RegisterUser({
+  pendingEmail = "",
   onBack,
   onPasswordVerified,
 }: RegisterUserProps) {
-  const [step, setStep] = useState<Step>("register")
-  const [email, setEmail] = useState("")
+  const [step, setStep] = useState<Step>(pendingEmail ? "confirm" : "register")
+  const [email, setEmail] = useState(pendingEmail)
   const [showPassword, setShowPassword] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
@@ -287,9 +289,10 @@ export default function RegisterUser({
           <input type="hidden" name="email" value={email} />
 
           <div className="rounded-2xl bg-zinc-500/10 p-4 text-sm leading-relaxed">
-            <p className="font-medium">Confirma tu correo</p>
-            <p className="mt-1 break-all text-xs text-[var(--auth-muted)]">
-              Introduce el código enviado a {email}.
+            <p className="font-medium">Revisa tu correo y la carpeta de spam</p>
+            <p className="mt-1 text-xs text-[var(--auth-muted)]">
+              Si tu registro está pendiente, busca el último código en <span className="break-all">{email}</span>.
+              Si ya confirmaste tu cuenta, inicia sesión.
             </p>
           </div>
 

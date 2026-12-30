@@ -1,6 +1,7 @@
 
 "use client"
 
+import { useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 
@@ -64,6 +65,7 @@ const AUTH_CONTENT: Record<
 
 export default function AuthContent({ next }: { next?: string }) {
   const searchParams = useSearchParams()
+  const [pendingEmail, setPendingEmail] = useState("")
 
   const requestedMode = searchParams.get("mode")
 
@@ -71,7 +73,9 @@ export default function AuthContent({ next }: { next?: string }) {
     ? requestedMode as AuthMode
     : "login"
 
-  const content = AUTH_CONTENT[mode]
+  const content = mode === "register" && pendingEmail
+    ? { title: "Confirma tu correo", description: "Tu registro está pendiente de confirmación." }
+    : AUTH_CONTENT[mode]
   const isLogin = mode === "login"
 
   function setMode(mode: AuthMode) {
@@ -155,7 +159,10 @@ export default function AuthContent({ next }: { next?: string }) {
 
           {mode === "login" && (
             <LoginForm
-              onRegister={() => setMode("register")}
+              onRegister={(email = "") => {
+                setPendingEmail(email)
+                setMode("register")
+              }}
               onForgotPassword={restartPasswordRecovery}
               onPasswordVerified={requestBiometricVerification}
             />
@@ -163,6 +170,7 @@ export default function AuthContent({ next }: { next?: string }) {
 
           {mode === "register" && (
             <RegisterUser
+              pendingEmail={pendingEmail}
               onBack={backToLogin}
               onPasswordVerified={requestBiometricVerification}
             />

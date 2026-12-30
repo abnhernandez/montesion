@@ -21,7 +21,7 @@ import {
 } from "@/lib/login-actions"
 
 type LoginFormProps = {
-  onRegister: () => void
+  onRegister: (pendingEmail?: string) => void
   onForgotPassword: () => void
   onPasswordVerified: () => void
 }
@@ -59,6 +59,12 @@ export default function LoginForm({
       )
 
       if (!result.success) {
+        if (result.confirmationRequired) {
+          const email = String(formData.get("email")).trim()
+          form.reset()
+          onRegister(email)
+          return
+        }
         setError(result.message)
         return
       }
@@ -263,7 +269,7 @@ export default function LoginForm({
           <button
             type="button"
             disabled={pending}
-            onClick={onRegister}
+            onClick={() => onRegister()}
             className="font-semibold text-foreground underline-offset-4 hover:underline disabled:opacity-50"
           >
             Regístrate

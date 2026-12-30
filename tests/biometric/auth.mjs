@@ -45,6 +45,8 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
   let cookie
   let signups=0
   let registrationError=null
+  let emailError=null
+  const emailRequests=[]
   let passwordError=null
   const auth = {
     signUp:async()=>{signups++;return {data:{session:null},error:registrationError}},
@@ -53,7 +55,9 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
     getClaims:async()=>({data:{claims}}),
     getUser:async()=>({data:{user:account}}),
     signOut:async()=>({error:null}),
-    resetPasswordForEmail:async()=>({error:null}),
+    resend:async params=>{emailRequests.push(params);return {error:emailError}},
+    signInWithOtp:async params=>{emailRequests.push(params);return {error:emailError}},
+    resetPasswordForEmail:async address=>{emailRequests.push(address);return {error:emailError}},
     admin:{
       getUserById:async()=>({data:{user:account}}),
       updateUserById:async(id,changes)=>{
@@ -130,6 +134,7 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
       cookies:async()=>({set:(_name,value)=>{cookie=value},get:()=>({value:cookie})})},
   }
   mocks["@/lib/biometric/session"]=loadServer("lib/biometric/session.ts",mocks)
+  mocks["@/lib/auth/email-otp"]=loadServer("lib/auth/email-otp.ts",mocks)
   const login=loadServer("lib/login-actions.ts",mocks)
   const registration=loadServer("lib/register-actions.ts",mocks)
   const biometric=loadServer("lib/biometric.ts",mocks)
@@ -160,6 +165,36 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
     registrationError=null
     assert((await registration.registerAccount(form)).success)
     assert.equal(signups,2)
+    registrationError={status:500,message:"Error sending confirmation email"}
+    assert.match((await registration.registerAccount(form)).message,/No se pudo enviar el código/)
+    registrationError=null
+    emailError={status:500,message:"Error sending recovery email "+email+" 123456"}
+    const recoveryFailed=await recoveryActions.requestPasswordRecovery(form)
+    assert.equal(recoveryFailed.success,false)
+    assert.match(recoveryFailed.message,/No se pudo enviar el código/)
+    assert.equal(cookie,undefined)
+    assert.deepEqual(logs.at(-1),["[AUTH] email_otp",{
+      type:"recovery",status:500,reason:"email_send_failed",requestId:null,
+    }])
+    assert.equal((await registration.resendRegistrationCode(form)).success,false)
+    assert.equal((await registration.requestEnrollmentCode()).success,false)
+    assert.deepEqual(emailRequests,[email,{type:"signup",email},{email,options:{shouldCreateUser:false}}])
+    emailError={status:429,code:"over_email_send_rate_limit"}
+    assert.match((await registration.resendRegistrationCode(form)).message,/límite de envíos/)
+    emailError={status:422,code:"email_address_not_authorized"}
+    assert.match((await registration.requestEnrollmentCode()).message,/no admite envíos/)
+    emailError={status:404,code:"user_not_found"}
+    assert.deepEqual(await registration.resendRegistrationCode(form),{success:true})
+    assert.deepEqual(await recoveryActions.requestPasswordRecovery(form),{success:true})
+    const previousCookie=cookie
+    emailError={status:503,code:email,message:"new-password"}
+    assert.equal((await recoveryActions.requestPasswordRecovery(form)).success,false)
+    assert.equal(cookie,previousCookie)
+    emailError=null
+    assert((await registration.resendRegistrationCode(form)).success)
+    assert((await registration.requestEnrollmentCode()).success)
+    assert(!JSON.stringify(logs).includes("123456"))
+    console.log("PASS OTP delivery errors, single requests, neutral account responses and recovery cookie")
     for(const [code,status,expected] of [
       ["invalid_credentials",400,/correo y la contraseña/],["email_not_confirmed",400,/confirmar tu correo/],
       ["over_request_rate_limit",429,/Demasiados/],["unexpected_failure",500,/servicio de acceso/],
@@ -167,6 +202,7 @@ export async function testAuth({ loadServer, user, session, cred, cose, proof, r
       passwordError={code,status,message:email+" new-password"}
       const failed=await login.signInWithCredentials(form)
       assert.equal(failed.success,false)
+      assert.equal(Boolean(failed.confirmationRequired),code==="email_not_confirmed")
       assert.match(failed.message,expected)
       assert.deepEqual(logs.at(-1),["[AUTH] member_login",{status,code}])
     }

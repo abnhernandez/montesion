@@ -1,7 +1,6 @@
 "use server"
 
-import { createClient } from "@supabase/supabase-js"
-
+import { createIsolatedAuthClient, registrationClosed, requestEmailCode } from "@/lib/auth/email-otp"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { createAdminDb } from "@/lib/supabase/admin"
 import { hasPasswordMethod, requirePasswordSession } from "@/lib/biometric/session"
@@ -24,10 +23,6 @@ type SimpleResult =
   | { success: true }
 
 const ENROLLMENT_DURATION = 10 * 60 * 1000
-const registrationClosed: Failure = {
-  success: false,
-  message: "El registro de miembros está cerrado. Si ya tienes cuenta, inicia sesión con tu correo.",
-}
 const confirmationUnavailable: Failure = {
   success: false,
   message: "La confirmación por correo no está disponible. Intenta registrarte más tarde.",
@@ -75,27 +70,6 @@ function validCode(code: string) {
   return /^\d{6,10}$/.test(code)
 }
 
-// Cliente efímero para confirmar exclusivamente el correo.
-// No escribe cookies, no conserva ni devuelve la sesión OTP al navegador.
-function createEmailProofClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-
-  if (!url || !key) {
-    throw new Error("Supabase no está configurado.")
-  }
-
-  return createClient(url, key, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-      detectSessionInUrl: false,
-    },
-  })
-}
-
 async function hasCredential(userId: string) {
   const admin = createAdminDb()
 
@@ -116,7 +90,7 @@ async function hasCredential(userId: string) {
 }
 
 async function verifyEmailCode(email: string, token: string) {
-  const proofClient = createEmailProofClient()
+  const proofClient = createIsolatedAuthClient()
 
   const { data, error } = await proofClient.auth.verifyOtp({
     email,
@@ -207,52 +181,8 @@ export async function registerAccount(
   try {
     const blocked = await registrationBlock()
     if (blocked) return blocked
-    const supabase = createEmailProofClient()
-
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: name },
-      },
-    })
-
-    if (error) {
-      console.warn("[REGISTER] Signup failed", {
-        code: error.code,
-        status: error.status,
-      })
-
-      if (error.code === "signup_disabled" || error.code === "email_provider_disabled") {
-        return registrationClosed
-      }
-      if (error.code === "email_address_not_authorized") {
-        return { success: false, message: "El servicio de correo no admite envíos a esta dirección. Contacta con soporte." }
-      }
-
-      return {
-        success: false,
-        message: error.status === 429
-          ? "Demasiados intentos. Espera y vuelve a intentarlo."
-          : "No se pudo completar la solicitud de registro.",
-      }
-    }
-
-    // El flujo exige confirmación por correo. Si Supabase la tiene
-    // desactivada, no continuar ni emitir una autorización biométrica.
-    if (data.session) {
-      await supabase.auth.signOut({ scope: "local" })
-
-      return {
-        success: false,
-        message: "La confirmación obligatoria del correo no está configurada.",
-      }
-    }
-
-    return {
-      success: true,
-      email,
-    }
+    const failure = await requestEmailCode({ type: "signup", email, password, name })
+    return failure ?? { success: true, email }
   } catch {
     return {
       success: false,
@@ -362,25 +292,8 @@ export async function requestEnrollmentCode(): Promise<SimpleResult> {
       }
     }
 
-    const otp = createEmailProofClient()
-
-    const { error } = await otp.auth.signInWithOtp({
-      email: session.user.email,
-      options: {
-        shouldCreateUser: false,
-      },
-    })
-
-    if (error) {
-      return {
-        success: false,
-        message: error.status === 429
-          ? "Espera antes de solicitar un nuevo código."
-          : "No se pudo enviar el código.",
-      }
-    }
-
-    return { success: true }
+    const failure = await requestEmailCode({ type: "enrollment", email: session.user.email })
+    return failure ?? { success: true }
   } catch {
     return {
       success: false,
@@ -457,27 +370,6 @@ export async function resendRegistrationCode(
     return { success: false, message: "Introduce un correo válido." }
   }
 
-  try {
-    const otp = createEmailProofClient()
-
-    const { error } = await otp.auth.resend({
-      type: "signup",
-      email,
-    })
-
-    if (error?.status === 429) {
-      return {
-        success: false,
-        message: "Espera antes de solicitar otro código.",
-      }
-    }
-
-    // Respuesta neutra para no revelar si existe la cuenta.
-    return { success: true }
-  } catch {
-    return {
-      success: false,
-      message: "No se pudo procesar la solicitud.",
-    }
-  }
+  const failure = await requestEmailCode({ type: "resend", email })
+  return failure ?? { success: true }
 }

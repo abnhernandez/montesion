@@ -11,6 +11,7 @@ type LoginResult =
   | {
       success: false
       message: string
+      confirmationRequired?: true
     }
 
 const unavailable = {
@@ -36,7 +37,7 @@ function loginFailure(error: { code?: string; status?: number } | null): LoginRe
     return { success: false, message: "Demasiados intentos. Inténtalo más tarde." }
   }
   if (code === "email_not_confirmed") {
-    return { success: false, message: "Debes confirmar tu correo electrónico." }
+    return { success: false, confirmationRequired: true, message: "Debes confirmar tu correo electrónico." }
   }
   if (code === "invalid_credentials" || code === "user_banned") {
     return { success: false, message: "No se pudo iniciar sesión. Revisa el correo y la contraseña de tu cuenta de miembro." }
@@ -96,6 +97,7 @@ export async function signInWithCredentials(
 
       return {
         success: false,
+        confirmationRequired: true,
         message:
           "Debes confirmar tu correo electrónico.",
       }

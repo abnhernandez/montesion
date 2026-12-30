@@ -10,6 +10,25 @@ La consulta inicial a Auth mostró correo habilitado, registro cerrado y confirm
 
 Al enviar el registro, el servidor comprueba la configuración pública antes de crear la cuenta. Si Auth devuelve una sesión automática tampoco se autoriza el alta de credenciales. El inicio de sesión y la recuperación de cuentas existentes no dependen de que esté abierto el registro.
 
+### Si no llegan los códigos de correo
+
+1. Busca `[AUTH] email_otp` en los registros del servidor. Para errores 5xx con referencia, los ocho caracteres que muestra la pantalla son el final de `requestId`. Usa el identificador completo y la hora del fallo para localizar la solicitud en [Auth Logs](https://supabase.com/dashboard/project/_/logs/auth-logs). Consulta el campo `error`. Evita compartir el registro completo, los correos y los códigos.
+2. Si aparece `gomail` o un rechazo SMTP, revisa el remitente verificado, el host, el puerto y las credenciales en [SMTP Settings](https://supabase.com/dashboard/project/_/auth/smtp). Comprueba también los rechazos y las cuotas en el proveedor. Si aparece `email_address_not_authorized`, configura [SMTP personalizado](https://supabase.com/docs/guides/auth/auth-smtp) para los destinatarios externos. Si el estado es 429, espera a que se restablezca el límite de envío.
+3. Si hay un error de plantilla, revisa [Email Templates](https://supabase.com/dashboard/project/_/auth/templates). Guarda una copia de la plantilla afectada y prueba el HTML mínimo que aparece abajo. [Supabase documenta varias causas de un error 500 de Auth](https://supabase.com/kb/troubleshooting/resolving-500-status-authentication-errors-7bU5U8). La respuesta pública por sí sola no identifica cuál ocurrió.
+
+| Operación | Plantilla |
+| --- | --- |
+| Registro y reenvío | Confirm signup |
+| Alta del primer dispositivo con sesión de contraseña | Magic Link |
+| Recuperación de contraseña | Reset Password |
+
+```html
+<p>Tu código de Monte Sion es <strong>{{ .Token }}</strong>.</p>
+<p>No lo compartas. Si no hiciste esta solicitud, ignora este correo.</p>
+```
+
+Después de corregir la configuración, solicita un único código desde la aplicación con una cuenta de prueba autorizada. Verifica que llegue el código numérico y se acepte en la misma pantalla. Una cuenta ya confirmada no recibe otro correo de registro. Para una cuenta pendiente, inicia sesión y pulsa **Reenviar código**.
+
 ### Claves de seguridad en producción
 
 Para [el login de Monte Sion](https://montesion-kfcw.vercel.app/login), revisar estas variables de servidor en **Production** de Vercel. Si cambian, [hacer un nuevo despliegue](https://vercel.com/docs/environment-variables/managing-environment-variables).

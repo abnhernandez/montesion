@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers"
 import { randomBytes, createHash, createHmac, timingSafeEqual } from "node:crypto"
-import { createClient } from "@supabase/supabase-js"
+import { createIsolatedAuthClient, requestEmailCode } from "@/lib/auth/email-otp"
 import {
   generateAuthenticationOptions,
   verifyAuthenticationResponse,
@@ -83,23 +83,6 @@ function passwordBinding(tokenHash: string, challenge: string, password: string)
 function equalBinding(a: string, b: string) {
   if (!/^[0-9a-f]{64}$/i.test(a) || !/^[0-9a-f]{64}$/i.test(b)) return false
   return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"))
-}
-
-function createIsolatedAuthClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-
-  if (!url || !key) throw new Error("Supabase no está configurado.")
-
-  return createClient(url, key, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-      detectSessionInUrl: false,
-    },
-  })
 }
 
 async function setRecoveryCookie(token: string) {
@@ -240,23 +223,11 @@ export async function requestPasswordRecovery(formData: FormData): Promise<Resul
       }
     }
 
-    // El token temporal solo se conserva en cookie HttpOnly.
+    const failure = await requestEmailCode({ type: "recovery", email })
+    if (failure) return failure
+
+    // No abrir la pantalla del código ni sustituir la cookie si Auth rechazó el envío.
     await setRecoveryCookie(token)
-
-    // Supabase genera y envía el OTP; no se devuelve una sesión al navegador.
-    try {
-      const otp = createIsolatedAuthClient()
-      const { error: sendError } = await otp.auth.resetPasswordForEmail(email)
-
-      if (sendError) {
-        console.warn("[RECOVERY] Email request did not complete", {
-          code: sendError.code,
-          status: sendError.status,
-        })
-      }
-    } catch {
-      console.warn("[RECOVERY] Email request did not complete")
-    }
 
     return { success: true }
   } catch {
