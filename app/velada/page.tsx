@@ -14,6 +14,10 @@ import AttendanceButton from "@/components/event/attendance-button"
 import RouteSelector from "@/components/event/route-selector"
 import EventCountdown from "@/components/event/event-countdown"
 import { obtenerEstadoAsistencia } from "@/lib/asistencia-actions"
+import Recuerdos, { metadataRecuerdos } from "./recuerdos"
+
+const veladaFinalizada = true
+export const metadata = veladaFinalizada ? metadataRecuerdos : {}
 
 // ─── Configuración ───────────────────────────────────
 
@@ -643,6 +647,8 @@ function Footer() {
 // ─── Página principal ───────────────────────────────
 
 export default function Home() {
+  if (veladaFinalizada) return <Recuerdos />
+
   return (
     <div className="min-h-screen bg-[#15120f] text-[#f6f1e9] antialiased">
       <main>
