@@ -1,18 +1,13 @@
 
 "use client";
 
-import Image from "next/image";
+import MonteSionLogo from "./MonteSionLogo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-const logoUrl = SUPABASE_URL
-  ? `${SUPABASE_URL}/storage/v1/object/public/branding/logo.png`
-  : "";
-
 const links = [
   { label: "INICIO", href: "/" },
+  { label: "COMUNIDAD", href: "/comunidad" },
   { label: "EVENTOS", href: "/eventos" },
   { label: "PODCAST", href: "/podcast" },
 ];
@@ -22,24 +17,14 @@ export default function Navbar() {
 
   return (
     <header className="w-full bg-black">
-      <nav className="relative mx-auto flex h-[140px] max-w-[1140px] items-center px-6 md:px-0">
+      <nav className="relative mx-auto flex h-[140px] max-w-[1140px] flex-col items-center justify-center gap-3 px-3 md:flex-row md:justify-start md:px-5">
         {/* Logo */}
-        <Link href="/" className="relative z-10 shrink-0">
-          {logoUrl && (
-            <Image
-              src={logoUrl}
-              alt="Logo"
-              width={76}
-              height={76}
-              unoptimized
-              priority
-              className="h-[76px] w-[76px] object-contain"
-            />
-          )}
+        <Link href="/" aria-label="Monte Sion Atzompa" className="relative z-10 shrink-0">
+          <MonteSionLogo size={76} className="h-[76px] w-[76px] object-contain" />
         </Link>
 
         {/* Navegación */}
-        <div className="absolute left-1/2 flex -translate-x-1/2 items-center gap-12 md:gap-[85px]">
+        <div className="flex w-full items-center justify-evenly gap-2 md:absolute md:left-1/2 md:w-auto md:-translate-x-1/2 md:gap-8 lg:gap-14">
           {links.map((link) => {
             const active = pathname === link.href;
 
@@ -48,7 +33,7 @@ export default function Navbar() {
                 key={link.href}
                 href={link.href}
                 aria-current={active ? "page" : undefined}
-                className={`text-[16px] font-normal tracking-wide transition-colors duration-200 md:text-[23px] ${
+                className={`py-2 text-[clamp(11px,3vw,16px)] font-normal tracking-wide transition-colors duration-200 md:text-[18px] lg:text-[21px] ${
                   active
                     ? "text-[#F5B52E]"
                     : "text-white hover:text-[#F5B52E]"

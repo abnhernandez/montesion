@@ -13,7 +13,7 @@ export const adminKinds = [
 
 export type AdminKind = typeof adminKinds[number]
 
-export type OperationKind = AdminKind | MemberKind
+export type OperationKind = AdminKind | MemberKind | "community.moderate"
 export type MemberKind =
   | "profile.confirm" | "profile.update"
   | "course.enroll" | "course.cancel" | "lesson.complete"

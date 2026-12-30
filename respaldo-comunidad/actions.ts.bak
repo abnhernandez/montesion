@@ -1,0 +1,699 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  ChevronRight,
+  Compass,
+  Hash,
+  House,
+  LogIn,
+  MessagesSquare,
+  Mountain,
+  Plus,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
+import { readCommunity, writeCommunity } from "./actions";
+import {
+  home,
+  forums,
+  parseView,
+  url,
+  type Query,
+  type Data,
+  type Entry,
+  type Action,
+  type Forum,
+} from "./model";
+import { Landscape } from "./landscape";
+import {
+  Stamp,
+  Avatar,
+  Card,
+  Chat,
+  context,
+  Editor,
+  People,
+  Spaces,
+  Thread,
+} from "./parts";
+
+export default function Community({
+  initialData,
+  initialQuery,
+}: {
+  initialData: Data | null;
+  initialQuery: Query;
+}) {
+  const [data, setData] = useState(initialData),
+    [query, setQuery] = useState(initialQuery);
+  const [busy, setBusy] = useState(false),
+    [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false),
+    [toast, setToast] = useState("");
+  const [search, setSearch] = useState(false),
+    [compose, setCompose] = useState(false),
+    [profile, setProfile] = useState(false);
+  const [dismiss, setDismiss] = useState(false);
+  const version = useRef(0),
+    lock = useRef(false),
+    reading = useRef(false);
+  const { view, topic, offset = 0, filter } = query;
+  const isFeed = view === "feed",
+    isPeople = view === "members" || view === "friends",
+    isChat = view === "chat" || view === "dm";
+  const landing = isFeed && !topic && !filter && !query.q;
+  const pageSize = isChat ? 40 : isFeed ? 12 : 24;
+  const destination = encodeURIComponent(
+    ["feed", "thread", "chat", "forums", "rooms"].includes(view) && !filter
+      ? url(query)
+      : "/comunidad",
+  );
+  const login =
+    "/login?" + (data?.pending ? "mode=verify&" : "") + "next=" + destination;
+  const loginLabel = data?.pending ? "Verificar sesión" : "Iniciar sesión";
+
+  const load = useCallback(async (q: Query, clear = false) => {
+    const seq = ++version.current;
+    reading.current = true;
+    if (clear) {
+      setLoading(true);
+      setData(null);
+    }
+    let response: Data | null = null;
+    try {
+      response = await readCommunity(q);
+    } catch {
+      /* Error recuperable de red */
+    }
+    if (seq !== version.current) return;
+    reading.current = false;
+    setLoading(false);
+    setError(!response);
+    // Un error temporal no debe destruir el borrador de una publicación.
+    if (
+      response ||
+      clear ||
+      ["dm", "rooms", "members", "friends"].includes(q.view) ||
+      q.filter
+    )
+      setData(response);
+    else setToast("Conexión interrumpida. Reintentando…");
+  }, []);
+  const go = useCallback(
+    (q: Query, push = true) => {
+      if (push && location.pathname + location.search !== url(q))
+        history.pushState(null, "", url(q));
+      setQuery(q);
+      setSearch(false);
+      setCompose(false);
+      setProfile(false);
+      window.scrollTo({ top: 0, behavior: "instant" });
+      void load(q, true);
+    },
+    [load],
+  );
+  useEffect(() => {
+    function back() {
+      go(parseView(new URLSearchParams(location.search)), false);
+    }
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [go]);
+  useEffect(() => {
+    function refresh() {
+      if (!document.hidden && !lock.current && !reading.current)
+        void load(query);
+    }
+    const timer = setInterval(
+      refresh,
+      isChat && !offset
+        ? 4000
+        : view === "thread" || view === "rooms" || isPeople
+          ? 15000
+          : 60000,
+    );
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, [load, query, isChat, offset, view, isPeople]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  async function act(a: Action, after?: Query) {
+    if (lock.current || !data || (!data.verified && a.op !== "ack"))
+      return false;
+    lock.current = true;
+    setBusy(true);
+    const seq = ++version.current;
+    reading.current = false;
+    try {
+      const r = await writeCommunity(a, data.me?.id || null);
+      if (seq !== version.current) return false;
+      if (r.error) {
+        setToast(r.error);
+        if (r.expired) await load(query, true);
+        return false;
+      }
+      if (after && url(after) !== url(query)) go(after);
+      else {
+        if (after) setQuery(after);
+        await load(after ?? query);
+      }
+      if (a.op === "report") setToast("Reporte enviado a moderación");
+      if (a.op === "request") setToast("Solicitud enviada");
+      if (a.op === "accept") setToast("Ya pueden enviarse mensajes privados");
+      if (a.op === "profile") setToast("Nombre público guardado");
+      return true;
+    } catch {
+      setToast("No se pudo confirmar el cambio. Comprueba tu conexión.");
+      return false;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  function nav(
+    label: string,
+    icon: ReactNode,
+    q: Query,
+    selected: boolean,
+    count = 0,
+  ) {
+    return (
+      <button
+        aria-current={selected ? "page" : undefined}
+        onClick={() => go(q)}
+      >
+        {icon}
+        {label}
+        {count > 0 && <i>{count}</i>}
+      </button>
+    );
+  }
+  const title = filter
+    ? "Guardados"
+    : topic && isFeed
+      ? forums[topic as Forum][0]
+      : {
+          feed: "Publicaciones",
+          forums: "Foros",
+          rooms: "Chats públicos",
+          chat: "Sala",
+          dm: "Mensaje privado",
+          friends: "Amigos",
+          members: "Personas",
+          thread: "Conversación",
+        }[view];
+  const backTo: Query =
+    view === "dm"
+      ? { view: "friends" }
+      : view === "chat"
+        ? { view: "rooms" }
+        : topic && isFeed
+          ? { view: "forums" }
+          : view === "thread" && data?.post?.forum
+            ? { view: "feed", topic: data.post.forum }
+            : home;
+  const button = (
+    <a className="ms-primary" href={login}>
+      {loginLabel}
+      <ArrowRight size={16} />
+    </a>
+  );
+  return (
+    <main className="msc">
+      <header className="ms-header">
+        <div className="ms-wrap">
+          <a className="ms-logo" href="/" aria-label="Inicio de Monte Sion">
+            <span className="ms-brand">
+              <Mountain size={24} strokeWidth={1.8} />
+            </span>
+            <span>
+              Monte Sion<small>ATZOMPA</small>
+            </span>
+          </a>
+          <nav aria-label="Comunidad">
+            {nav(
+              "Muro",
+              <Compass />,
+              home,
+              (isFeed && !topic && !filter) || view === "thread",
+            )}
+            {nav(
+              "Foros",
+              <Hash />,
+              { view: "forums" },
+              view === "forums" || (isFeed && !!topic),
+            )}
+            {nav(
+              "Chats",
+              <MessagesSquare />,
+              { view: "rooms" },
+              view === "rooms" || isChat,
+            )}
+            {data?.verified &&
+              nav(
+                "Amigos",
+                <Users />,
+                { view: "friends" },
+                isPeople,
+                data.requests,
+              )}
+          </nav>
+          <div className="ms-actions">
+            {data?.restricted ? (
+              <small>Solo lectura</small>
+            ) : data?.verified ? (
+              <>
+                {nav(
+                  "Guardados",
+                  <Bookmark />,
+                  { view: "feed", filter: "saved" },
+                  !!filter,
+                )}
+                <button
+                  onClick={() => setProfile(!profile)}
+                  aria-label="Mi nombre público"
+                >
+                  <Avatar person={data.me} />
+                </button>
+              </>
+            ) : (
+              <a className="ms-login" href={login}>
+                <LogIn size={16} />
+                {loginLabel}
+              </a>
+            )}
+          </div>
+        </div>
+      </header>
+      <div className="ms-wrap ms-main">
+        {landing && (
+          <section className="ms-hero">
+            <Landscape />
+            <div>
+              <h1>Comunidad</h1>
+              <p>Un lugar para conversar, compartir y crecer en la fe.</p>
+            </div>
+          </section>
+        )}
+        {data ? (
+          <context.Provider value={{ data, busy, go, act, notify: setToast }}>
+            {data.viewer && (
+              <PrivateNotice
+                key={data.viewer}
+                id={data.notice?.id}
+                next={() => load(query)}
+              />
+            )}
+            {data.restricted && (
+              <div className="ms-panel ms-profile">
+                {data.expelled ? (
+                  "Tu cuenta está expulsada de Comunidad. Solo puedes leer el contenido público."
+                ) : (
+                  <>
+                    Participación suspendida hasta <Stamp date={data.until!} />.
+                  </>
+                )}
+              </div>
+            )}
+            {data.verified && (!data.me || profile) && (
+              <form
+                key={data.me?.id || "new"}
+                className="ms-panel ms-profile"
+                onSubmit={async (ev) => {
+                  ev.preventDefault();
+                  const name = String(
+                    new FormData(ev.currentTarget).get("name"),
+                  ).trim();
+                  if (await act({ op: "profile", name })) setProfile(false);
+                }}
+              >
+                <div className="ms-grow">
+                  <h3>
+                    {data.me
+                      ? "Tu nombre público"
+                      : "Elige un nombre para participar"}
+                  </h3>
+                  <small>
+                    Aparecerá junto a tus publicaciones y mensajes. Puedes usar
+                    un apodo.
+                  </small>
+                </div>
+                <input
+                  aria-label="Nombre público"
+                  placeholder="Nombre o apodo"
+                  name="name"
+                  required
+                  minLength={2}
+                  maxLength={36}
+                  defaultValue={data.me?.name}
+                />
+                <button className="ms-primary" disabled={busy}>
+                  {data.me ? "Guardar" : "Participar"}
+                </button>
+                {data.me && (
+                  <button
+                    type="button"
+                    aria-label="Cancelar"
+                    onClick={() => setProfile(false)}
+                  >
+                    <X size={18} />
+                  </button>
+                )}
+              </form>
+            )}
+            <div className={"ms-layout" + (!isFeed ? " ms-single" : "")}>
+              <section className="ms-column">
+                <div className="ms-row ms-heading">
+                  <div className="ms-actions">
+                    {!landing && (
+                      <button
+                        className="ms-back"
+                        aria-label="Volver"
+                        onClick={() => go(backTo)}
+                      >
+                        <ArrowLeft size={19} />
+                      </button>
+                    )}
+                    <h2>{title}</h2>
+                  </div>
+                  <div className="ms-actions">
+                    {(isFeed || isPeople) && (
+                      <button
+                        aria-label="Buscar"
+                        className="ms-round"
+                        onClick={() => setSearch(!search)}
+                      >
+                        <Search size={18} />
+                      </button>
+                    )}
+                    {isFeed && data.me && !filter && (
+                      <button
+                        className="ms-primary"
+                        onClick={() => setCompose(!compose)}
+                      >
+                        <Plus size={17} />
+                        Publicar
+                      </button>
+                    )}
+                    {isPeople && data.verified && (
+                      <button
+                        className="ms-soft"
+                        onClick={() =>
+                          go({
+                            view: view === "members" ? "friends" : "members",
+                          })
+                        }
+                      >
+                        {view === "friends" ? "Buscar amigos" : "Mis amigos"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {(search || query.q) && (
+                  <form
+                    key={url(query)}
+                    className="ms-search"
+                    onSubmit={(ev) => {
+                      ev.preventDefault();
+                      go({
+                        ...query,
+                        offset: 0,
+                        q: String(
+                          new FormData(ev.currentTarget).get("q"),
+                        ).trim(),
+                      });
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      aria-label="Buscar en comunidad"
+                      name="q"
+                      defaultValue={query.q}
+                      maxLength={80}
+                      placeholder={
+                        isPeople ? "Nombre público" : "Buscar publicaciones…"
+                      }
+                    />
+                    <button className="ms-soft">Buscar</button>
+                    <button
+                      type="button"
+                      aria-label="Limpiar búsqueda"
+                      onClick={() => go({ ...query, offset: 0, q: undefined })}
+                    >
+                      <X size={17} />
+                    </button>
+                  </form>
+                )}
+                {compose && data.me && isFeed && (
+                  <div className="ms-panel">
+                    <Editor
+                      topic={topic as Forum | undefined}
+                      close={() => setCompose(false)}
+                    />
+                  </div>
+                )}
+                {data.denied ? (
+                  <div className="ms-panel ms-state">
+                    {data.restricted
+                      ? "Solo puedes consultar contenido público."
+                      : data.verified
+                        ? "Esta conversación no está disponible. Comprueba tu lista de amigos."
+                        : button}
+                  </div>
+                ) : (
+                  <>
+                    {isFeed &&
+                      (data.items as Entry[]).map((e) => (
+                        <Card key={e.id} entry={e} />
+                      ))}
+                    {view === "thread" &&
+                      (data.post ? (
+                        <Thread key={data.post.id} post={data.post} />
+                      ) : (
+                        <div className="ms-panel ms-state">
+                          <button className="ms-soft" onClick={() => go(home)}>
+                            Explorar publicaciones
+                          </button>
+                        </div>
+                      ))}
+                    {(view === "forums" || view === "rooms") && (
+                      <section className="ms-panel">
+                        <Spaces full room={view === "rooms"} />
+                      </section>
+                    )}
+                    {view === "rooms" && data.verified && (
+                      <button
+                        className="ms-panel ms-row"
+                        onClick={() => go({ view: "friends" })}
+                      >
+                        <Users size={18} />
+                        Mensajes privados con amigos
+                        <ChevronRight size={18} />
+                      </button>
+                    )}
+                    {!!data.inbox?.length && (
+                      <>
+                        <h2>Conversaciones privadas</h2>
+                        <section className="ms-panel ms-spaces ms-inbox">
+                          {data.inbox.map((m) => (
+                            <button
+                              key={m.person.id}
+                              onClick={() =>
+                                go({ view: "dm", peer: m.person.id })
+                              }
+                            >
+                              <Avatar person={m.person} />
+                              <div className="ms-grow">
+                                <b>{m.person.name}</b>
+                                <small>
+                                  {m.own ? "Tú: " : ""}
+                                  {m.body}
+                                </small>
+                              </div>
+                              <Stamp date={m.created} />
+                            </button>
+                          ))}
+                        </section>
+                      </>
+                    )}
+                    {isChat && <Chat key={url(query) + offset} query={query} />}
+                    {isPeople && !!data.items.length && <People />}
+                    {(isFeed || isPeople) && !data.items.length && (
+                      <div className="ms-panel ms-state">
+                        {query.q
+                          ? "Sin resultados para esta búsqueda."
+                          : filter
+                            ? "Todavía no has guardado publicaciones."
+                            : isPeople
+                              ? view === "friends"
+                                ? "Busca a alguien para enviar tu primera solicitud."
+                                : "Todavía no hay otros miembros."
+                              : "Todavía no hay publicaciones aquí."}
+                      </div>
+                    )}
+                    {(data.more || offset > 0) && (
+                      <div className="ms-row">
+                        <button
+                          className="ms-soft"
+                          disabled={!offset}
+                          onClick={() =>
+                            go({
+                              ...query,
+                              offset: Math.max(0, offset - pageSize),
+                            })
+                          }
+                        >
+                          ← {isChat ? "Más recientes" : "Anterior"}
+                        </button>
+                        <small>Página {offset / pageSize + 1}</small>
+                        <button
+                          className="ms-soft"
+                          disabled={!data.more}
+                          onClick={() =>
+                            go({ ...query, offset: offset + pageSize })
+                          }
+                        >
+                          {isChat ? "Anteriores" : "Siguiente"} →
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+              {isFeed && (
+                <aside className="ms-column">
+                  <section className="ms-panel">
+                    <div className="ms-row">
+                      <h3>Explora los foros</h3>
+                      <button
+                        aria-label="Ver todos los foros"
+                        onClick={() => go({ view: "forums" })}
+                      >
+                        <ArrowRight size={17} />
+                      </button>
+                    </div>
+                    <Spaces />
+                  </section>
+                  <section className="ms-panel">
+                    <div className="ms-row">
+                      <h3>Chats públicos</h3>
+                      <button
+                        aria-label="Ver todos los chats"
+                        onClick={() => go({ view: "rooms" })}
+                      >
+                        <ArrowRight size={17} />
+                      </button>
+                    </div>
+                    <Spaces room />
+                  </section>
+                </aside>
+              )}
+            </div>
+            {!data.verified && !data.restricted && !dismiss && !data.denied && (
+              <div className="ms-invite">
+                <span>Únete a la conversación</span>
+                {button}
+                <button
+                  aria-label="Ocultar invitación"
+                  onClick={() => setDismiss(true)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+          </context.Provider>
+        ) : (
+          <div className="ms-panel ms-state" role="status">
+            {loading ? (
+              "Cargando…"
+            ) : (
+              <>
+                {error
+                  ? "Se perdió la conexión."
+                  : "No pudimos cargar la comunidad."}{" "}
+                <button className="ms-soft" onClick={() => load(query, true)}>
+                  Reintentar
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        <a href="/" className="ms-home">
+          <House size={15} />
+          Volver a Monte Sion
+        </a>
+      </div>
+      {toast && (
+        <div className="ms-toast" role="status">
+          {toast}
+        </div>
+      )}
+    </main>
+  );
+}
+
+// El servidor entrega cada aviso a una única pestaña visible, incluso con varias sesiones abiertas.
+function PrivateNotice({ id, next }: { id?: string; next: () => void }) {
+  const [notice, set] = useState<string>();
+  useEffect(() => {
+    if (!id || notice) return;
+    let live = true,
+      started = false;
+    const read = async () => {
+      if (document.hidden || started || !live) return;
+      started = true;
+      try {
+        const r = await writeCommunity({ op: "ack", id }, null);
+        if (live && r.notice) set(r.notice);
+      } catch {
+        started = false;
+      }
+    };
+    const t = setTimeout(read, 250);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      live = false;
+      clearTimeout(t);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, [id, notice]);
+  if (!notice) return null;
+  return (
+    <div className="ms-panel ms-profile" role="status">
+      <div className="ms-grow">
+        <b>Aviso privado de moderación</b>
+        <p>{notice}</p>
+      </div>
+      <button
+        className="ms-soft"
+        onClick={() => {
+          set(undefined);
+          next();
+        }}
+      >
+        Entendido
+      </button>
+    </div>
+  );
+}

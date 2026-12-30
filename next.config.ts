@@ -1,7 +1,13 @@
 import type { NextConfig } from "next";
 
+const storage = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  images: {
+    remotePatterns: storage
+      ? [new URL("/storage/v1/object/public/resenas/carrusel%20*.jpg", storage)]
+      : [],
+  },
   experimental: {
     agentFeedback: true,
     serverActions: {

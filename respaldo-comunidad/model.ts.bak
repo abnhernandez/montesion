@@ -1,0 +1,40 @@
+import { Suspense } from "react";
+import { readCommunity } from "./actions";
+import { parseView } from "./model";
+import Community from "./Community";
+import "./community.css";
+
+export const metadata = {
+  title: "Comunidad | Monte Sion Atzompa",
+  description:
+    "Explora los foros y las salas de conversación de Monte Sion Atzompa.",
+};
+type Props = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+async function Content({ searchParams }: Props) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams))
+    if (typeof value === "string") params.set(key, value);
+  const query = parseView(params);
+  return (
+    <Community
+      key={params.toString()}
+      initialQuery={query}
+      initialData={await readCommunity(query)}
+    />
+  );
+}
+export default function Page(props: Props) {
+  return (
+    <Suspense
+      fallback={
+        <main className="msc">
+          <div className="ms-state">Cargando comunidad…</div>
+        </main>
+      }
+    >
+      <Content {...props} />
+    </Suspense>
+  );
+}

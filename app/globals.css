@@ -3,6 +3,7 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --sion-gold: #f5be52;
 }
 
 @theme inline {

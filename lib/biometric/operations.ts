@@ -22,7 +22,7 @@ type Pending = Credential & {
 }
 type Input = { payload: Record<string, unknown>; file?: File | null }
 type Review = { summary: string[]; revision: string }
-type RequestContext = Context & { p_admin: string | null; p_id: string; p_kind: MemberKind }
+type RequestContext = Context & { p_admin: string | null; p_id: string; p_kind: MemberKind | "community.moderate" }
 
 const invalid: Failure = { ok: false, message: "La autorización ya no es válida. Vuelve a iniciar la operación." }
 const unavailable: Failure = { ok: false, message: "No se pudo comprobar la operación. Consulta su estado antes de reintentar." }
@@ -51,7 +51,7 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<Fail
   return data
 }
 
-async function pending(args: RequestContext) {
+export async function pendingOperation(args: RequestContext) {
   const row = await rpc<Pending>("biometric_business_pending", args)
   if (!row.ok) return row
   if (!row.payload || row.payload.adminSession !== args.p_admin ||
@@ -107,7 +107,7 @@ export function prepareOperation(
     if (data !== true) return lockedOr(context.p_user, {
       ok: false, message: "No se pudo iniciar la operación. Comprueba tu sesión y el límite de solicitudes.", retryAfter: 60,
     })
-    const row = await pending({ ...args, p_id: op.id })
+    const row = await pendingOperation({ ...args, p_id: op.id })
     if (!row.ok) return row
     if (input.file) {
       const staged = await rpc("biometric_attachment_stage", {
@@ -115,13 +115,18 @@ export function prepareOperation(
       })
       if (!staged.ok) return staged
     }
-    const options = await generateAuthenticationOptions({
-      rpID: BIOMETRIC_CONFIG.rpID, userVerification: "required",
-      challenge: new Uint8Array(Buffer.from(op.challenge, "base64url")),
-      timeout: 60_000, allowCredentials: [{ id: row.credential, transports: row.transports }],
-    })
-    return { ok: true as const, id: op.id, expiresAt: row.expiresAt, summary: review.summary, options }
+    return operationOptions(op.id, row, review.summary)
   })
+}
+
+export async function operationOptions(id: string, row: Pending, summary: string[]): Promise<Preparation> {
+  if (!BIOMETRIC_CONFIG.rpID || !BIOMETRIC_CONFIG.origin) return unavailable
+  const options = await generateAuthenticationOptions({
+    rpID: BIOMETRIC_CONFIG.rpID, userVerification: "required",
+    challenge: new Uint8Array(Buffer.from(row.challenge, "base64url")),
+    timeout: 60_000, allowCredentials: [{ id: row.credential, transports: row.transports }],
+  })
+  return { ok: true, id, expiresAt: row.expiresAt, summary, options }
 }
 
 export async function verifyAssertion(assertion: Assertion, claim: Credential & { publicKey: string; counter: number }, user: string) {
@@ -157,7 +162,7 @@ export function finishOperation<T = null>(kind: MemberKind, assertion: Assertion
   return withSession(async (context) => {
     if (typeof assertion?.id !== "string" || !uuid.test(assertion.id)) return invalid
     const args = { ...context, p_id: assertion.id, p_admin: null }
-    const row = await pending({ ...args, p_kind: kind })
+    const row = await pendingOperation({ ...args, p_kind: kind })
     if (!row.ok) return row
     const counter = await verifyAssertion(assertion, row, context.p_user)
     if (counter === null) {

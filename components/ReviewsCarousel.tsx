@@ -3,6 +3,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 type Imagen = {
   nombre: string;
@@ -24,6 +25,8 @@ type Resena = {
 type Props = {
   imagenes: Imagen[];
   resenas: Resena[];
+  errorImagenes: boolean;
+  errorResenas: boolean;
 };
 
 const INTERVALO_IMAGENES = 4000;
@@ -58,9 +61,12 @@ function formatearFecha(fecha: string | null) {
 export default function ReviewsCarousel({
   imagenes,
   resenas,
+  errorImagenes,
+  errorResenas,
 }: Props) {
   const [indiceImagen, setIndiceImagen] = useState(0);
   const [indiceResena, setIndiceResena] = useState(0);
+  const [manual, setManual] = useState(false);
   const [reducirMovimiento, setReducirMovimiento] =
     useState(false);
 
@@ -102,7 +108,7 @@ export default function ReviewsCarousel({
 
   // Avance automático de reseñas
   useEffect(() => {
-    if (resenas.length <= 1 || reducirMovimiento) {
+    if (resenas.length <= 1 || reducirMovimiento || manual) {
       return;
     }
 
@@ -115,7 +121,12 @@ export default function ReviewsCarousel({
     return () => {
       window.clearInterval(intervalo);
     };
-  }, [resenas.length, reducirMovimiento]);
+  }, [resenas.length, reducirMovimiento, manual]);
+
+  function cambiarResena(paso: number) {
+    setManual(true);
+    setIndiceResena((actual) => (actual + paso + resenas.length) % resenas.length);
+  }
 
   const imagenActual =
     imagenes[indiceImagen % Math.max(imagenes.length, 1)];
@@ -204,7 +215,7 @@ export default function ReviewsCarousel({
               </div>
             ) : (
               <div className="flex aspect-[1.5/1] items-center justify-center bg-neutral-200 p-6 text-center text-sm text-neutral-500">
-                Las fotografías aparecerán aquí.
+                {errorImagenes ? "No se pudieron cargar las fotografías." : "Las fotografías aparecerán aquí."}
               </div>
             )}
           </div>
@@ -303,19 +314,34 @@ export default function ReviewsCarousel({
                 </p>
 
                 <p className="mt-3 text-sm leading-relaxed text-neutral-500">
-                  Las reseñas de nuestra comunidad aparecerán aquí.
+                  {errorResenas ? "No se pudieron cargar las reseñas." : "Las reseñas de nuestra comunidad aparecerán aquí."}
                 </p>
               </div>
             )}
 
-            {/* Contador sin flechas */}
             {resenas.length > 1 && (
-              <div className="mt-7 flex items-center justify-end">
-                <span className="text-xs font-medium tracking-widest text-neutral-400">
+              <div className="mt-5 flex items-center justify-end gap-4">
+                <button
+                  type="button"
+                  aria-label="Reseña anterior"
+                  onClick={() => cambiarResena(-1)}
+                  className="grid size-11 place-items-center rounded-full border border-neutral-300 hover:bg-neutral-200"
+                >
+                  <ChevronLeft size={19} />
+                </button>
+                <span aria-live={manual ? "polite" : "off"} className="text-xs font-medium tracking-widest text-neutral-600">
                   {String(indiceResena + 1).padStart(2, "0")}
                   {" / "}
                   {String(resenas.length).padStart(2, "0")}
                 </span>
+                <button
+                  type="button"
+                  aria-label="Reseña siguiente"
+                  onClick={() => cambiarResena(1)}
+                  className="grid size-11 place-items-center rounded-full border border-neutral-300 hover:bg-neutral-200"
+                >
+                  <ChevronRight size={19} />
+                </button>
               </div>
             )}
           </div>

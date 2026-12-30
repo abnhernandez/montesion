@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 
-import { supabase } from "@/lib/supabase";
+import { createAdminDb } from "@/lib/supabase/admin";
 
 type ChurchService = {
   id: string;
@@ -30,6 +30,8 @@ function formatTime(time: string) {
 async function ServicesContent() {
   await connection();
 
+  // La lectura anónima no tiene acceso. Solo se exponen los campos públicos.
+  const supabase = createAdminDb();
   const [servicesResult, locationResult] = await Promise.all([
     supabase
       .from("church_services")
@@ -76,7 +78,9 @@ async function ServicesContent() {
           <div className="flex flex-col gap-4">
             {services.length === 0 && (
               <p className="text-sm text-neutral-600">
-                Los horarios estarán disponibles próximamente.
+                {servicesResult.error
+                  ? "No se pudieron cargar los horarios. Vuelve a intentarlo más tarde."
+                  : "Los horarios estarán disponibles próximamente."}
               </p>
             )}
 

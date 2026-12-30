@@ -1,5 +1,6 @@
 
-import { supabase } from "@/lib/supabase";
+import { connection } from "next/server";
+import { createAdminDb } from "@/lib/supabase/admin";
 import ReviewsCarousel from "@/components/ReviewsCarousel";
 
 type Resena = {
@@ -20,7 +21,8 @@ type ImagenResena = {
 };
 
 export default async function ReviewsSection() {
-  // Obtener imágenes y reseñas desde Supabase
+  await connection();
+  const supabase = createAdminDb();
   const [imagenesResult, resenasResult] = await Promise.all([
     supabase.storage.from("resenas").list("", {
       limit: 100,
@@ -59,7 +61,7 @@ export default async function ReviewsSection() {
     imagenesResult.data ?? []
   )
     .filter((archivo) =>
-      /\.(jpg|jpeg|png|webp|avif)$/i.test(archivo.name)
+      archivo.id && /\.(jpg|jpeg|png|webp|avif)$/i.test(archivo.name)
     )
     .map((archivo) => {
       const { data } = supabase.storage
@@ -82,6 +84,8 @@ export default async function ReviewsSection() {
     <ReviewsCarousel
       imagenes={imagenes}
       resenas={resenas}
+      errorImagenes={!!imagenesResult.error}
+      errorResenas={!!resenasResult.error}
     />
   );
 }

@@ -1,0 +1,107 @@
+/** Ilustración vectorial original. Sin imágenes externas ni solicitudes a terceros. */
+export function Landscape() {
+  return (
+    <svg
+      className="ms-art"
+      viewBox="0 0 1140 220"
+      preserveAspectRatio="xMaxYMid slice"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="skyMS" x2="0.2" y2="1">
+          <stop stopColor="#aba7f2" />
+          <stop offset=".62" stopColor="#f6b6c6" />
+          <stop offset="1" stopColor="#ffe2ab" />
+        </linearGradient>
+        <linearGradient id="mistMS">
+          <stop stopColor="#edeaff" />
+          <stop offset=".36" stopColor="#edeaff" />
+          <stop offset=".63" stopColor="#e9e0ff" stopOpacity=".12" />
+          <stop offset=".85" stopColor="#eddcff" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id="glowMS">
+          <stop stopColor="#fff2b4" />
+          <stop offset="1" stopColor="#ffd3aa" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="rockMS" x2="0.2" y2=".9">
+          <stop stopColor="#7566ba" />
+          <stop offset="1" stopColor="#353572" />
+        </linearGradient>
+        <path
+          id="firMS"
+          d="M0 0l-4 13 2-1-6 13 4-2-7 15 9-3v8h4v-8l9 3-7-15 4 2-6-13 2 1z"
+        />
+        <path id="swallowMS" d="M0 0q6 0 10 5 3-6 13-7-9 3-12 10z" />
+      </defs>
+      <path fill="url(#skyMS)" d="M0 0H1140V220H0z" />
+      <circle fill="url(#glowMS)" cx="844" cy="119" r="200" />
+      <circle fill="#fff9d9" cx="844" cy="111" r="49" />
+      <g fill="#fff4e3" opacity=".55">
+        <path d="M437 60q50-4 83-3 35-15 58-6 42-1 72 8zM875 80q40-4 52-3 32-12 53-8 53-1 84 9zM688 98q28-4 52-3 16-8 47-4l45 7z" />
+      </g>
+      <path
+        fill="#cb95bb"
+        d="M400 137L576 93 632 104 679 83 712 102 732 100 790 132 814 134 850 121 872 124 944 100 994 110 1140 68V220H400Z"
+      />
+      <path
+        fill="#a385c6"
+        d="M365 94L483 120 568 88 580 89 652 125 688 120 769 154 821 147 869 151 975 108 1051 127 1140 88V220H365Z"
+      />
+      <path
+        fill="#836ab2"
+        d="M492 220V131Q574 103 655 152L683 147 794 181Q845 155 897 159L1015 125 1140 95V220Z"
+      />
+      <path
+        fill="url(#rockMS)"
+        d="M645 223Q760 206 805 184T903 151Q963 121 1004 126L1140 80V220Z"
+      />
+      <g fill="#4e468a">
+        <path d="M960 135V92H972V136M957 93L966 70 975 93Z" />
+        <path d="M936 143V113L950 99H1005L1021 113V136Z" />
+        <path
+          fill="#ffddbc"
+          d="M936 143V113L950 99 964 113V136ZM960 93H967V108H960Z"
+        />
+        <path d="M934 114L950 97 966 114H962L950 102 938 114ZM946 137V124a4 4 0 0 1 8 0V137ZM962 96h3v6h-3z" />
+        <path
+          fill="#ffcc9f"
+          d="M976 118h4v7h-4zM989 118h4v7h-4zM1002 118h4v7h-4z"
+        />
+        <path stroke="#4e468a" strokeWidth="2" d="M966 77V61M961 66H971" />
+      </g>
+      <path
+        fill="#413b7c"
+        d="M333 174Q485 108 671 186T1042 130L1140 85V220H333Z"
+      />
+      <g fill="#302f66">
+        {Array.from({ length: 42 }, (_, i) => {
+          const x = 891 + i * 6.4,
+            h = 10 + ((i * 17) % 23) + Math.max(0, x - 1020) * 0.36;
+          return (
+            <use
+              key={i}
+              href="#firMS"
+              transform={`translate(${x},${207 - (x - 891) * 0.36 - h}) scale(${h / 38})`}
+            />
+          );
+        })}
+        <path d="M763 222Q906 208 979 169T1140 107V222Z" />
+      </g>
+      <g fill="#524782">
+        <use
+          href="#swallowMS"
+          transform="translate(705 57) rotate(-10) scale(.83)"
+        />
+        <use
+          href="#swallowMS"
+          transform="translate(737 37) rotate(9) scale(.62)"
+        />
+        <use
+          href="#swallowMS"
+          transform="translate(667 45) rotate(-18) scale(.46)"
+        />
+      </g>
+      <path fill="url(#mistMS)" d="M0 0H1140V220H0Z" />
+    </svg>
+  );
+}

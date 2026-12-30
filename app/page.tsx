@@ -1,11 +1,12 @@
 import ServicesSection from "@/components/ServicesSection";
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+import { Suspense } from "react";
 import VisitSection from "@/components/VisitSection";
 import ReviewsSection from "@/components/ReviewsSection";
 import type { Metadata } from "next";
 
 export const instant = false;
 
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 export const metadata: Metadata = {
   verification: {
     google: "ApdbPC4MvQspFzKc_vfDzBxCOQa-_vQKhZO61Qy_auc",
@@ -48,7 +49,7 @@ export default function Home() {
             BIENVENIDO A
           </p>
 
-          <h1 className="mt-1 max-w-[1000px] text-[clamp(2.2rem,5vw,4.5rem)] leading-[1.05] font-black tracking-[-0.055em] text-[#F5BE52]">
+          <h1 className="mt-1 max-w-[1000px] text-[clamp(2.2rem,5vw,4.5rem)] leading-[1.05] font-black tracking-[-0.055em] text-[var(--sion-gold)]">
               MONTE SION
                 <span className="block">ATZOMPA, OAXACA</span>
               </h1>
@@ -61,7 +62,9 @@ export default function Home() {
     </section>
     <ServicesSection />
     <VisitSection/>
-    <ReviewsSection />
+    <Suspense fallback={null}>
+      <ReviewsSection />
+    </Suspense>
     </>
   );
 }

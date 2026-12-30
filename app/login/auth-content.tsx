@@ -1,8 +1,8 @@
 
 "use client"
 
-import { useState } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
+import { ArrowLeft } from "lucide-react"
 
 import LoginForm from "@/components/loginUser"
 import RegisterUser from "@/components/registerUser"
@@ -62,50 +62,32 @@ const AUTH_CONTENT: Record<
   },
 }
 
-export default function AuthContent() {
-  const router = useRouter()
+export default function AuthContent({ next }: { next?: string }) {
   const searchParams = useSearchParams()
 
   const requestedMode = searchParams.get("mode")
 
-  const [mode, setMode] = useState<AuthMode>(() => {
-    if (
-      requestedMode === "forgot" ||
-      requestedMode === "reset" ||
-      requestedMode === "logout" ||
-      requestedMode === "verify"
-    ) {
-      return requestedMode
-    }
-
-    return "login"
-  })
+  const mode = requestedMode && Object.hasOwn(AUTH_CONTENT, requestedMode)
+    ? requestedMode as AuthMode
+    : "login"
 
   const content = AUTH_CONTENT[mode]
   const isLogin = mode === "login"
 
-  function backToLogin() {
-    setMode("login")
-    router.replace("/login")
+  function setMode(mode: AuthMode) {
+    const params = new URLSearchParams()
+    if (mode !== "login") params.set("mode", mode)
+    if (next) params.set("next", next)
+    window.history.replaceState(null, "", params.size ? "/login?" + params : "/login")
   }
 
-  function openPasswordReset() {
-    setMode("reset")
-    router.replace("/login?mode=reset")
-  }
-
-  function restartPasswordRecovery() {
-    setMode("forgot")
-    router.replace("/login?mode=forgot")
-  }
-
-  function requestBiometricVerification() {
-    setMode("verify")
-    router.replace("/login?mode=verify")
-  }
+  const backToLogin = () => setMode("login")
+  const openPasswordReset = () => setMode("reset")
+  const restartPasswordRecovery = () => setMode("forgot")
+  const requestBiometricVerification = () => setMode("verify")
 
   function completeAuthentication() {
-    window.location.replace("/perfil")
+    window.location.replace(next ?? "/perfil")
   }
 
   if (mode === "verify") {
@@ -117,16 +99,24 @@ export default function AuthContent() {
       <div className="auth-layout">
 
         <header className="auth-header">
-          <p className="mb-3 text-sm font-medium tracking-wide text-[var(--auth-muted)]">
-            Monte Sion Atzompa
-          </p>
+          {next ? (
+            <a href={next} className="mb-4 flex w-fit items-center gap-2 text-sm font-medium text-[var(--auth-accent)]">
+              <ArrowLeft size={16} /> Volver a la comunidad
+            </a>
+          ) : (
+            <p className="mb-3 text-sm font-medium tracking-wide text-[var(--auth-muted)]">
+              Monte Sion Atzompa
+            </p>
+          )}
 
           <h1 className="max-w-sm text-[2.25rem] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[2.5rem]">
             {content.title}
           </h1>
 
           <p className="mt-3 max-w-sm text-base leading-6 text-[var(--auth-muted)]">
-            {content.description}
+            {next && (isLogin || mode === "register")
+              ? "Al terminar, volverás a la comunidad de Monte Sion para continuar."
+              : content.description}
           </p>
         </header>
 
@@ -167,18 +157,16 @@ export default function AuthContent() {
             <LoginForm
               onRegister={() => setMode("register")}
               onForgotPassword={restartPasswordRecovery}
-              onPasswordVerified={
-                requestBiometricVerification
-              }
+              onPasswordVerified={requestBiometricVerification}
             />
           )}
 
           {mode === "register" && (
-                <RegisterUser
-                onBack={backToLogin}
-                onPasswordVerified={requestBiometricVerification}
-                />
-                )}
+            <RegisterUser
+              onBack={backToLogin}
+              onPasswordVerified={requestBiometricVerification}
+            />
+          )}
 
           {mode === "forgot" && (
             <ForgotPassword
@@ -201,7 +189,7 @@ export default function AuthContent() {
         </section>
 
         <p className="mt-6 pb-2 text-center text-xs text-[var(--auth-muted)]">
-          Plataforma de formación bíblica
+          {next ? "Monte Sion Atzompa" : "Plataforma de formación bíblica"}
         </p>
 
       </div>
