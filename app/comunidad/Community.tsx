@@ -66,8 +66,7 @@ export default function Community({
   const [error, setError] = useState(false),
     [toast, setToast] = useState("");
   const [search, setSearch] = useState(false),
-    [compose, setCompose] = useState(initialIntent === "post"),
-    [profile, setProfile] = useState(false);
+    [compose, setCompose] = useState(initialIntent === "post");
   const [access, setAccess] = useState<Access>();
   const [intent, setIntent] = useState(initialIntent);
   const positions = useRef(new Map<string, number>());
@@ -116,7 +115,6 @@ export default function Community({
         setIntent(resume);
         setCompose(resume === "post");
         setSearch(false);
-        setProfile(false);
         restore.current =
           response?.verified && !response.me
             ? "profile"
@@ -157,7 +155,7 @@ export default function Community({
     if (loading || restore.current === undefined) return;
     // Al cambiar de sección, deja sus pestañas visibles sin repetir la portada.
     if (restore.current === "profile") {
-      document.getElementById("ms-public-name")?.focus();
+      document.getElementById("ms-continue")?.focus();
     } else {
       const top =
         restore.current === "sections"
@@ -219,7 +217,7 @@ export default function Community({
       else {
         setIntent(action);
         setCompose(action === "post");
-        document.getElementById("ms-public-name")?.focus();
+        document.getElementById("ms-continue")?.focus();
       }
       return false;
     }
@@ -241,12 +239,16 @@ export default function Community({
   async function act(a: Action, after?: Query) {
     if (lock.current || loading || !data?.verified || data.restricted)
       return false;
+    if (!data.me && a.op !== "profile") {
+      document.getElementById("ms-continue")?.focus();
+      return false;
+    }
     lock.current = true;
     setBusy(true);
     const seq = ++version.current;
     reading.current = false;
     try {
-      const r = await writeCommunity(a, data.me?.id || null);
+      const r = await writeCommunity(a, data.viewer ?? data.me?.id ?? null);
       if (seq !== version.current) return false;
       if (r.error) {
         setToast(r.error);
@@ -261,7 +263,6 @@ export default function Community({
       if (a.op === "report") setToast("Reporte enviado a moderación");
       if (a.op === "request") setToast("Solicitud enviada");
       if (a.op === "accept") setToast("Ya pueden enviarse mensajes privados");
-      if (a.op === "profile") setToast("Nombre público guardado");
       return true;
     } catch {
       setToast("No se pudo confirmar el cambio. Comprueba tu conexión.");
@@ -391,13 +392,10 @@ export default function Community({
             {data?.restricted ? (
               <span>Solo lectura</span>
             ) : data?.verified ? (
-              <button
-                aria-label="Mi nombre público"
-                onClick={() => (data.me ? setProfile(!profile) : participate())}
-              >
-                <Avatar person={data.me} />
-                {data.me?.name ?? "Elegir nombre"}
-              </button>
+              <a className="ms-identity" href="/perfil">
+                {data.me && <Avatar person={data.me} />}
+                {data.accountName ?? "Mi perfil"}
+              </a>
             ) : (
               <>
                 {!data?.pending && (
@@ -475,7 +473,7 @@ export default function Community({
           >
             {data.viewer && (
               <PrivateNotice
-                key={data.viewer}
+                key={`notice-${data.viewer}`}
                 id={data.notice?.id}
                 next={() => load(query)}
               />
@@ -491,53 +489,34 @@ export default function Community({
                 )}
               </div>
             )}
-            {data.verified && (!data.me || profile) && (
-              <form
-                key={data.me?.id || "new"}
-                className="ms-panel ms-profile"
-                onSubmit={async (ev) => {
-                  ev.preventDefault();
-                  const name = String(
-                    new FormData(ev.currentTarget).get("name"),
-                  ).trim();
-                  if (await act({ op: "profile", name })) setProfile(false);
-                }}
-              >
-                <div className="ms-grow">
-                  <h3>
-                    {data.me
-                      ? "Tu nombre público"
-                      : "Elige un nombre para participar"}
-                  </h3>
-                  <small>
-                    Aparecerá junto a tus publicaciones y mensajes. Puedes usar
-                    un apodo.
-                  </small>
-                </div>
-                <input
-                  id="ms-public-name"
-                  autoFocus
-                  aria-label="Nombre público"
-                  placeholder="Nombre o apodo"
-                  name="name"
-                  required
-                  minLength={2}
-                  maxLength={36}
-                  defaultValue={data.me?.name}
-                />
-                <button className="ms-primary" disabled={busy}>
-                  {data.me ? "Guardar" : "Participar"}
-                </button>
-                {data.me && (
-                  <button
-                    type="button"
-                    aria-label="Cancelar"
-                    onClick={() => setProfile(false)}
-                  >
-                    <X size={18} />
-                  </button>
+            {data.verified && !data.restricted && !data.me && (
+              <section className="ms-panel ms-profile">
+                {data.accountName ? (
+                  <>
+                    <div className="ms-grow">
+                      <h3>Continuar como {data.accountName}</h3>
+                      <small>
+                        {data.viewer
+                          ? "El nombre de tu cuenta aparecerá también en tus publicaciones y mensajes anteriores."
+                          : "El nombre de tu cuenta aparecerá en tus publicaciones y mensajes."}
+                      </small>
+                    </div>
+                    <button
+                      id="ms-continue"
+                      className="ms-primary"
+                      disabled={busy}
+                      onClick={() => act({ op: "profile" })}
+                    >
+                      Continuar <ArrowRight size={16} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="ms-grow">Completa tu nombre en Mi perfil para participar.</p>
+                    <a id="ms-continue" className="ms-primary" href="/perfil">Mi perfil</a>
+                  </>
                 )}
-              </form>
+              </section>
             )}
             <div
               key={data.me?.id ?? "guest"}
@@ -567,7 +546,7 @@ export default function Community({
                       defaultValue={query.q}
                       maxLength={80}
                       placeholder={
-                        isPeople ? "Nombre público" : "Buscar publicaciones…"
+                        isPeople ? "Nombre de la cuenta" : "Buscar publicaciones…"
                       }
                     />
                     <button className="ms-soft">Buscar</button>
@@ -600,7 +579,7 @@ export default function Community({
                       data.me ? (
                         "Esta conversación no está disponible. Comprueba tu lista de amigos."
                       ) : (
-                        "Elige un nombre público para continuar."
+                        "Continúa con tu cuenta para ver esta sección."
                       )
                     ) : (
                       <button

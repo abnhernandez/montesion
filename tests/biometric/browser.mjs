@@ -23,7 +23,26 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
   let profileMode="missing"
   let confirmationRequired=false
   let resendAttempts=0
-  const proxy = createServer((req,res)=>{
+  let communityName=null
+  let communityProfile
+  let communityWrites=0
+  const proxy = createServer(async (req,res)=>{
+    if(req.url==="/rest/v1/rpc/ms_community_read"){
+      return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
+        verified:true, viewer:communityName?user:undefined, requests:0, items:[], accountName:communityProfile,
+        me:communityName?{id:user,name:communityName,relation:"self"}:null,
+      }))
+    }
+    if(req.url==="/rest/v1/rpc/ms_community_write"){
+      let raw=""
+      for await(const chunk of req) raw+=chunk
+      const {p}=JSON.parse(raw)
+      if(p.op==="profile"){
+        communityWrites++
+        communityName=p.name
+      }
+      return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({ok:true}))
+    }
     if (req.url==="/auth/v1/settings") {
       return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({
         disable_signup:true,mailer_autoconfirm:true,external:{email:true},
@@ -93,8 +112,10 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     const page = await browser.newPage({viewport:{width:390,height:844},colorScheme:"dark"})
     page.setDefaultTimeout(30000)
     await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort())
+    await page.route("**/_next/image?**",route=>route.abort())
     const errors=[]
     page.on("pageerror",err=>errors.push(err.message))
+    page.on("console",message=>{if(message.text().includes("children with the same key")) errors.push(message.text())})
     const button = name => page.getByRole("button",{name,exact:true})
     await page.goto(origin+"/login")
     await page.locator("#login-email").fill(account.email)
@@ -141,6 +162,33 @@ export async function testBrowser({ api, user, session, secret, serviceKey, cred
     console.log("PASS Chrome recovery and resend HTTP 500, resume pending signup without duplicate email")
     await page.context().addCookies([{name:"sb-127-auth-token",url:origin,
       value:"base64-"+Buffer.from(JSON.stringify(sessionData)).toString("base64url")}])
+    await page.goto(origin+"/comunidad?continuar=post")
+    await page.getByText("Continuar como Ana de Auth",{exact:true}).waitFor()
+    assert.equal(await page.locator("#ms-public-name, input[name=name]").count(),0)
+    assert.equal(communityWrites,0)
+    await button("Continuar").click()
+    await page.locator(".ms-account .ms-avatar").waitFor()
+    await page.locator('input[name="title"]').waitFor()
+    assert.equal(communityName,"Ana de Auth")
+    assert.equal(communityWrites,1)
+    communityProfile="Ana María de los Ángeles Fernández López"
+    await page.goto(origin+"/comunidad")
+    await page.getByText("Continuar como "+communityProfile,{exact:true}).waitFor()
+    await page.getByText(/mensajes anteriores/).waitFor()
+    await button("Continuar").click()
+    await page.locator(".ms-account .ms-avatar").waitFor()
+    assert.equal(communityName,communityProfile)
+    await page.reload()
+    await page.locator(".ms-account .ms-avatar").waitFor()
+    assert.equal(await page.locator("#ms-continue").count(),0)
+    assert.equal(communityWrites,2)
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    communityProfile=null
+    await page.reload()
+    await page.getByText(/Completa tu nombre en Mi perfil/).waitFor()
+    assert(!(await page.locator(".msc").innerText()).includes(account.email))
+    assert.equal(communityWrites,2)
+    console.log("PASS Comunidad usa el nombre de Auth o del perfil, sin apodos ni correos")
     const cdp=await page.context().newCDPSession(page)
     await cdp.send("WebAuthn.enable")
     const { authenticatorId }=await cdp.send("WebAuthn.addVirtualAuthenticator",{options:{

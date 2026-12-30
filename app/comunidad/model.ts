@@ -74,6 +74,7 @@ export type Data = {
   viewer?: string;
   notice?: { id: string };
   pending?: boolean;
+  accountName?: string | null;
   me: Person | null;
   requests: number;
   inbox?: { person: Person; body: string; own: boolean; created: string }[];
@@ -85,7 +86,7 @@ export type Data = {
   more?: boolean;
 };
 export type Action =
-  | { op: "profile"; name: string }
+  | { op: "profile" }
   | { op: "post"; topic: Forum; title: string; body: string }
   | { op: "comment"; id: string; parent?: string; body: string }
   | { op: "edit"; id: string; title?: string; body: string }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { setup } from "./base.mjs";
 const { db, read, write, run } = await setup();
 try {
@@ -114,6 +115,44 @@ try {
   assert.equal((await read(0, {})).items.length, 12);
   assert.equal((await read(0, { offset: 12 })).items.length, 5);
   console.log("OK · borrado y paginación");
+
+  await db.exec(`
+    alter table auth.users add column raw_user_meta_data jsonb, add column email text;
+    create schema bio_tx;
+    create table bio_tx.personal(user_id uuid primary key, display_name text);
+    update auth.users set raw_user_meta_data = '{"full_name":"Ana de Auth"}';
+    insert into bio_tx.personal select id, 'Ana María de los Ángeles Fernández López'
+      from auth.users where id::text like '%1' or id::text like '%2';
+    update auth.users set raw_user_meta_data = '{}', email = 'privado@test.invalid' where id::text like '%3';
+  `);
+  const sql = await readFile(new URL("../supabase/06-nombre-cuenta.sql", import.meta.url), "utf8");
+  await db.exec(sql);
+  await db.exec(sql);
+  const accountName = "Ana María de los Ángeles Fernández López";
+  assert.equal((await read(0, {})).accountName, undefined);
+  assert.equal((await read(1, {}, false)).accountName, undefined);
+  await assert.rejects(write(1, { op: "profile" }, false), /verify_session/);
+  await assert.rejects(run(1, "select ms_social.account_name()"), /permission denied/);
+  assert.equal((await read(1, {})).me.name, "Vecino 1");
+  await assert.rejects(send(1, "chat", { topic: "general", body: "Anterior" }), /profile_required/);
+  for (const i of [1, 2]) {
+    assert.equal((await read(i, {})).accountName, accountName);
+    await write(i, { op: "profile", name: "Nombre ajeno" });
+    const me = (await read(i, {})).me;
+    assert.equal(me.id, actors[i]);
+    assert.equal(me.name, accountName);
+  }
+  assert.notEqual(actors[1], actors[2]);
+  assert.equal((await read(0, {})).items[0].author.name, accountName);
+  assert.equal((await read(0, room)).items[0].author.name, accountName);
+  await send(1, "chat", { topic: "general", body: "Actual" });
+  assert.equal((await read(0, room)).items[0].author.id, actors[1]);
+  assert.equal((await read(3, {})).accountName, null);
+  await assert.rejects(write(3, { op: "profile", name: "Otro" }), /invalid_name/);
+  await db.exec(`update auth.users set raw_user_meta_data='{"full_name":"  Luis  Pérez  "}' where id::text like '%3'`);
+  await write(3, { op: "profile" });
+  assert.equal((await read(3, {})).me.name, "Luis Pérez");
+  console.log("OK · nombre de la cuenta, homónimos, historial y privacidad del correo");
 } finally {
   await db.close();
 }

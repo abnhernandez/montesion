@@ -12,9 +12,13 @@ Al enviar el registro, el servidor comprueba la configuración pública antes de
 
 ### Si no llegan los códigos de correo
 
-1. Busca `[AUTH] email_otp` en los registros del servidor. Para errores 5xx con referencia, los ocho caracteres que muestra la pantalla son el final de `requestId`. Usa el identificador completo y la hora del fallo para localizar la solicitud en [Auth Logs](https://supabase.com/dashboard/project/_/logs/auth-logs). Consulta el campo `error`. Evita compartir el registro completo, los correos y los códigos.
+1. Busca `[AUTH] email_otp` en los registros del servidor. Para errores 5xx con referencia, los ocho caracteres que muestra la pantalla son el final de `requestId`. En [Auth Logs](https://supabase.com/dashboard/project/_/logs/auth-logs) busca un evento de nivel `error` con ese final en `request_id` y revisa `error`. El envío aparece en un POST a `/signup`, `/resend`, `/otp` o `/recover`. Un GET a `/user` con estado 200 solo indica que se consultó la cuenta. Evita compartir el registro completo, los correos y los códigos.
 2. Si aparece `gomail` o un rechazo SMTP, revisa el remitente verificado, el host, el puerto y las credenciales en [SMTP Settings](https://supabase.com/dashboard/project/_/auth/smtp). Comprueba también los rechazos y las cuotas en el proveedor. Si aparece `email_address_not_authorized`, configura [SMTP personalizado](https://supabase.com/docs/guides/auth/auth-smtp) para los destinatarios externos. Si el estado es 429, espera a que se restablezca el límite de envío.
 3. Si hay un error de plantilla, revisa [Email Templates](https://supabase.com/dashboard/project/_/auth/templates). Guarda una copia de la plantilla afectada y prueba el HTML mínimo que aparece abajo. [Supabase documenta varias causas de un error 500 de Auth](https://supabase.com/kb/troubleshooting/resolving-500-status-authentication-errors-7bU5U8). La respuesta pública por sí sola no identifica cuál ocurrió.
+
+**Si Gmail devuelve `535 5.7.8 Username and Password not accepted`**, revisa la cuenta **remitente**. Activa la verificación en dos pasos y genera una [contraseña de aplicación](https://myaccount.google.com/apppasswords) para Supabase Auth. [Google revoca estas contraseñas cuando se cambia la contraseña de la cuenta](https://support.google.com/accounts/answer/185833?hl=es).
+
+En [SMTP Settings](https://supabase.com/dashboard/project/_/auth/smtp) configura [`smtp.gmail.com` en el puerto `587` con STARTTLS](https://developers.google.com/workspace/gmail/imap/imap-smtp). Usa la dirección completa de la cuenta que generó la contraseña en **Username** y **Sender email**. Pega la contraseña de aplicación sin espacios en **Password** y guarda. Mantenla fuera del repositorio y de los registros. Las variables de avisos administrativos de Vercel no controlan este envío.
 
 | Operación | Plantilla |
 | --- | --- |
