@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { setup } from "./base.mjs";
-const { db, read, write, run } = await setup();
+const { db, read, write, run, rpc } = await setup();
 try {
   const guest = await read(0, {});
   assert.equal(guest.items.length, 3);
@@ -153,6 +153,72 @@ try {
   await write(3, { op: "profile" });
   assert.equal((await read(3, {})).me.name, "Luis Pérez");
   console.log("OK · nombre de la cuenta, homónimos, historial y privacidad del correo");
+
+  const profiles = await readFile(
+    new URL("../supabase/07-perfiles.sql", import.meta.url),
+    "utf8",
+  );
+  await db.exec(profiles);
+  await db.exec(profiles);
+  const profile = (i, peer, offset = 0, verified = !!i) =>
+    rpc(i, "profile", { peer, offset }, verified);
+  const own = await profile(1, actors[1]);
+  assert.equal(own.profile.person.relation, "self");
+  assert.equal(own.profile.posts, 13);
+  assert.equal(own.items.length, 12);
+  assert.equal(own.more, true);
+  assert(own.items.every((e) => e.author.id === actors[1] && e.title));
+  const lastPage = await profile(0, actors[1], 12);
+  assert.equal(lastPage.more, false);
+  assert.equal(lastPage.items.length, 1);
+  assert(BigInt(own.items.at(-1).id) > BigInt(lastPage.items[0].id));
+  const other = await profile(1, actors[2]);
+  assert.equal(other.profile.person.name, own.profile.person.name);
+  assert.deepEqual(other.items, []);
+  assert.equal(other.profile.posts, 0);
+  const target = own.items[0].id;
+  await send(2, "comment", { id: target, body: "Mi comentario" });
+  await send(2, "react", { id: target, emoji: "heart" });
+  await send(2, "save", { id: target, value: true });
+  await send(2, "request", { peer: actors[1] });
+  const guestProfile = await profile(0, actors[1]);
+  assert.equal(guestProfile.profile.person.relation, "none");
+  assert.equal(guestProfile.profile.comments, 1);
+  assert.equal(guestProfile.profile.reactions, 1);
+  assert.equal(guestProfile.items[0].mine, null);
+  assert.equal(guestProfile.items[0].saved, false);
+  assert.equal(guestProfile.inbox, undefined);
+  assert(!JSON.stringify(guestProfile).includes("Privado"));
+  assert(!JSON.stringify(guestProfile).includes("privado@test.invalid"));
+  const sender = await profile(2, actors[1]);
+  assert.equal(sender.profile.person.relation, "sent");
+  assert.equal(sender.items[0].saved, true);
+  assert.equal(sender.items[0].mine, "heart");
+  assert.equal(
+    (await profile(1, actors[2])).profile.person.relation,
+    "received",
+  );
+  assert.equal((await profile(0, actors[2])).items.length, 0);
+  await send(1, "accept", { peer: actors[2] });
+  assert.equal((await profile(2, actors[1])).profile.person.relation, "friend");
+  assert.equal(
+    (await profile(2, actors[1], 0, false)).profile.person.relation,
+    "none",
+  );
+  const brand = await profile(0, "comunidad");
+  assert(
+    brand.items.length >= 3 && brand.items.every((e) => e.author === null),
+  );
+  const hidden = "33333333-3333-4333-8333-333333333333";
+  assert.equal((await profile(0, hidden)).profile, null);
+  await db.exec(`insert into auth.users(id) values ('${hidden}');
+    insert into ms_social.members(id,account,alias) values ('${hidden}','${hidden}','Sin publicaciones')`);
+  assert.equal((await profile(0, hidden)).profile, null);
+  assert.equal((await profile(1, hidden)).profile.posts, 0);
+  await assert.rejects(profile(1, actors[1], 1), /invalid_offset/);
+  console.log(
+    "OK · perfiles, homónimos, paginación, interacciones y privacidad",
+  );
 } finally {
   await db.close();
 }

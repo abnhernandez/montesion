@@ -1,6 +1,15 @@
 "use server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { Action, Data, Query } from "./model";
+import {
+  communityAuthor,
+  isProfileId,
+  pageSize,
+  type Action,
+  type Data,
+  type Entry,
+  type Person,
+  type Query,
+} from "./model";
 
 function publicName(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -13,14 +22,79 @@ function publicName(value: unknown): string | null {
   return name;
 }
 
+// Compatibilidad con instalaciones que todavía no tienen 07-perfiles.sql.
+// Solo se usan lecturas autorizadas para esta sesión. No se devuelve el muro completo.
+async function profileFromFeed(
+  db: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  peer: string,
+  offset: number,
+): Promise<Data> {
+  async function read(view: "feed" | "members", start: number): Promise<Data> {
+    const { data, error } = await db.rpc("ms_community_read", {
+      p: { view, offset: start },
+    });
+    if (error || !data) throw new Error("community_read");
+    return data;
+  }
+  const base = await read("feed", 0);
+  let person = peer === communityAuthor.id ? communityAuthor : undefined;
+  if (base.me?.id === peer) person = base.me;
+  const posts = new Map<string, Entry>();
+  // Limitar el trabajo por petición durante la transición al índice por autor.
+  for (let page = 0; ; page++) {
+    if (page >= 20) throw new Error("profile_index_required");
+    const feed = page ? await read("feed", page * pageSize("feed")) : base;
+    if (feed.viewer !== base.viewer || feed.verified !== base.verified)
+      throw new Error("session_changed");
+    for (const entry of feed.items as Entry[]) {
+      if ((entry.author?.id ?? communityAuthor.id) !== peer) continue;
+      person ??= entry.author ?? communityAuthor;
+      posts.set(entry.id, entry);
+    }
+    if (!feed.more) break;
+  }
+  if (!person && base.verified && !base.restricted) {
+    for (let page = 0; page < 20; page++) {
+      const members = await read("members", page * pageSize("members"));
+      person = (members.items as Person[]).find((m) => m.id === peer);
+      if (person || !members.more) break;
+    }
+  }
+  const entries = [...posts.values()];
+  const end = offset + pageSize("profile");
+  return {
+    ...base,
+    spaces: undefined,
+    items: entries.slice(offset, end),
+    more: entries.length > end,
+    profile: person ? {
+      person,
+      posts: entries.length,
+      comments: entries.reduce((n, e) => n + e.comments, 0),
+      reactions: entries.reduce((n, e) =>
+        n + Object.values(e.counts).reduce((sum, count) => sum + count, 0), 0),
+    } : null,
+  };
+}
+
 // Los RPC derivan al autor con auth.uid() y comprueban la sesión biométrica
 // en la propia transacción. Nunca se usa service_role en esta ruta.
 export async function readCommunity(query: Query): Promise<Data | null> {
   try {
     if (JSON.stringify(query).length > 1600) return null;
     const db = await createSupabaseServerClient();
-    const { data, error } = await db.rpc("ms_community_read", { p: query });
-    if (error || !data) {
+    const profile = query.view === "profile";
+    const { peer, offset = 0 } = query;
+    if (profile && (!isProfileId(peer) || !Number.isInteger(offset) ||
+      offset < 0 || offset > 100000 || offset % pageSize("profile"))) return null;
+    const { data: result, error } = await db.rpc(
+      profile ? "ms_community_profile" : "ms_community_read",
+      { p: profile ? { peer, offset } : query },
+    );
+    const data = profile && error?.code === "PGRST202" && peer
+      ? await profileFromFeed(db, peer, offset)
+      : result;
+    if (!data) {
       console.error("[Comunidad] lectura", error?.code);
       return null;
     }

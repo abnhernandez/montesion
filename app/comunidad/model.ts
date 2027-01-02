@@ -30,6 +30,17 @@ export type Person = {
   name: string;
   relation: "none" | "self" | "sent" | "received" | "friend";
 };
+export const communityAuthor: Person = {
+  id: "comunidad",
+  name: "Comunidad Monte Sion",
+  relation: "none",
+};
+export type Profile = {
+  person: Person;
+  posts: number;
+  comments: number;
+  reactions: number;
+};
 export type Message = {
   id: string;
   body: string;
@@ -55,6 +66,7 @@ export type View =
   | "rooms"
   | "chat"
   | "dm"
+  | "profile"
   | "members"
   | "friends";
 export type Query = {
@@ -83,6 +95,7 @@ export type Data = {
   items: (Entry | Message | Person)[];
   post?: Entry | null;
   peer?: Person;
+  profile?: Profile | null;
   more?: boolean;
 };
 export type Action =
@@ -97,6 +110,15 @@ export type Action =
   | { op: "chat"; parent?: string; topic: Room; body: string }
   | { op: "dm"; parent?: string; peer: string; body: string };
 export const home: Query = { view: "feed" };
+export function profileQuery(person: Person | null): Query {
+  return { view: "profile", peer: person?.id ?? communityAuthor.id };
+}
+const memberId = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+export function isProfileId(id: unknown): id is string {
+  return (
+    typeof id === "string" && (id === communityAuthor.id || memberId.test(id))
+  );
+}
 export function parseView(params: URLSearchParams): Query {
   const query = parseRoute(params);
   const offset = Number(params.get("offset"));
@@ -105,7 +127,8 @@ export function parseView(params: URLSearchParams): Query {
   return query;
 }
 export function pageSize(view: View) {
-  return view === "chat" || view === "dm" ? 40 : view === "feed" ? 12 : 24;
+  if (view === "chat" || view === "dm") return 40;
+  return view === "feed" || view === "profile" ? 12 : 24;
 }
 function parseRoute(params: URLSearchParams): Query {
   const post = params.get("post"),
@@ -114,12 +137,9 @@ function parseRoute(params: URLSearchParams): Query {
     peer = params.get("peer");
   const q = params.get("q")?.slice(0, 80) || undefined;
   if (post && /^\d{1,18}$/.test(post)) return { view: "thread", post };
-  if (
-    view === "dm" &&
-    peer &&
-    /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(peer)
-  )
-    return { view, peer };
+  if (view === "profile" && isProfileId(peer))
+    return { view, peer: peer.toLowerCase() };
+  if (view === "dm" && peer && memberId.test(peer)) return { view, peer };
   if (view === "chat" && topic && Object.hasOwn(rooms, topic))
     return { view, topic: topic as Room };
   if (

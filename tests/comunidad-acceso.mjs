@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   communityNext,
   parseIntent,
+  parseView,
+  profileQuery,
   reactions,
   url,
 } from "../app/comunidad/model.ts";
@@ -18,6 +20,15 @@ test("regreso a la misma conversación, búsqueda, sala o sección privada", () 
     [{ view: "feed" }, "save-2"],
     [{ view: "chat", topic: "general" }, "chat-43"],
     [{ view: "members", q: "José" }],
+    [
+      {
+        view: "profile",
+        peer: "00000000-0000-4000-8000-000000000001",
+        offset: 12,
+      },
+      "save-2",
+    ],
+    [profileQuery(null)],
     [{ view: "friends" }],
     [{ view: "feed", filter: "saved" }],
     [{ view: "dm", peer: "00000000-0000-4000-8000-000000000001" }],
@@ -26,6 +37,24 @@ test("regreso a la misma conversación, búsqueda, sala o sección privada", () 
     const target = url(query, intent);
     assert.equal(communityNext(target), target);
   }
+});
+
+test("los perfiles usan el ID público y solo aceptan páginas completas", () => {
+  const profile = (s) =>
+    parseView(new URLSearchParams("view=profile&peer=" + s));
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  assert.deepEqual(profile(id + "&offset=12&filter=saved&q=Ana"), {
+    view: "profile",
+    peer: id,
+    offset: 12,
+  });
+  assert.deepEqual(profile(id + "&offset=5"), { view: "profile", peer: id });
+  assert.equal(profile("Ana").view, "feed");
+  assert.equal(profile("").view, "feed");
+  assert.equal(
+    communityNext("/comunidad?view=dm&peer=comunidad"),
+    "/comunidad",
+  );
 });
 
 test("cada reacción conserva la elección y el identificador", () => {

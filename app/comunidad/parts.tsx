@@ -36,6 +36,8 @@ import {
   forums,
   rooms,
   reactions,
+  communityAuthor,
+  profileQuery,
   url,
   type Action,
   type Query,
@@ -164,18 +166,40 @@ export function Avatar({ person }: { person: Person | null }) {
     </span>
   );
 }
-export function Author({ person }: { person: Person | null }) {
-  const { navigate, data } = useContext(context);
-  if (!person) return <b>Comunidad Monte Sion</b>;
-  return !data.restricted && person.relation !== "self" ? (
-    <button
-      className="ms-name"
-      onClick={() => navigate({ view: "members", q: person.name })}
+function Author({
+  person,
+  children,
+}: {
+  person: Person | null;
+  children?: ReactNode;
+}) {
+  const { go } = useContext(context);
+  const target = profileQuery(person);
+  const name = person?.name ?? communityAuthor.name;
+  return (
+    <a
+      className={children ? "ms-author" : "ms-name"}
+      href={url(target)}
+      aria-label={`Ver perfil de ${name}`}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          return;
+        event.preventDefault();
+        go(target);
+      }}
     >
-      {person.name}
-    </button>
-  ) : (
-    <b>{person.name}</b>
+      {children ? (
+        <>
+          <Avatar person={person} />
+          <span className="ms-grow">
+            <b>{name}</b>
+            {children}
+          </span>
+        </>
+      ) : (
+        name
+      )}
+    </a>
   );
 }
 export function Stamp({ date }: { date: string }) {
@@ -325,10 +349,12 @@ export function DeleteButton({
 export function Editor({
   entry,
   topic,
+  after,
   close,
 }: {
   entry?: Entry;
   topic?: Forum;
+  after?: Query;
   close: () => void;
 }) {
   const { act, busy } = useContext(context);
@@ -350,7 +376,7 @@ export function Editor({
               : { op: "post", title, body, topic: forum },
             entry
               ? undefined
-              : { view: "feed", topic: topic ? forum : undefined },
+              : (after ?? { view: "feed", topic: topic ? forum : undefined }),
           )
         )
           close();
@@ -429,14 +455,12 @@ export function Card({
   return (
     <article className={"ms-panel ms-card" + (!e.title ? " ms-comment" : "")}>
       <div className="ms-byline">
-        <Avatar person={e.author} />
-        <div className="ms-grow">
-          <Author person={e.author} />
+        <Author person={e.author}>
           <small>
             <Stamp date={e.created} />
             {e.edited ? " · editado" : ""}
           </small>
-        </div>
+        </Author>
         {e.forum && (
           <button
             className={"ms-tag " + e.forum}
@@ -472,11 +496,14 @@ export function Card({
                 : `Ver los ${e.comments} comentarios`}
             </button>
           )}
-          <div className="ms-footer">
+          <div
+            className={own && e.title ? "ms-footer ms-own-post" : "ms-footer"}
+          >
             <Picker entry={e} />
             {!data.restricted &&
               (e.title ? (
                 <button
+                  title="Comentar"
                   onClick={() => {
                     if (!participate("comment", thread)) return;
                     if (comment) comment();
@@ -484,7 +511,7 @@ export function Card({
                   }}
                 >
                   <MessageCircle size={18} />
-                  Comentar
+                  <span>Comentar</span>
                 </button>
               ) : (
                 reply && (
@@ -634,75 +661,78 @@ export function Thread({ post }: { post: Entry }) {
     </>
   );
 }
+export const relationship = {
+  self: "Tú",
+  none: "Miembro",
+  sent: "Solicitud enviada",
+  received: "Quiere ser tu amigo",
+  friend: "Amigos",
+};
+
+export function FriendActions({ person }: { person: Person }) {
+  const { data, act, navigate, busy, participate } = useContext(context);
+  const { id: peer, relation } = person;
+  if (data.restricted || relation === "self" || peer === communityAuthor.id)
+    return null;
+  if (relation === "none")
+    return (
+      <button
+        className="ms-soft"
+        disabled={busy}
+        onClick={() => {
+          if (participate()) void act({ op: "request", peer });
+        }}
+      >
+        <UserPlus size={16} />
+        Agregar
+      </button>
+    );
+  if (relation === "friend")
+    return (
+      <>
+        <button
+          className="ms-primary"
+          onClick={() => navigate({ view: "dm", peer })}
+        >
+          <MessagesSquare size={16} />
+          Mensaje
+        </button>
+        <Remove peer={peer} />
+      </>
+    );
+  return (
+    <>
+      {relation === "received" && (
+        <button
+          className="ms-primary"
+          disabled={busy}
+          onClick={() => act({ op: "accept", peer })}
+        >
+          <Check size={16} />
+          Aceptar
+        </button>
+      )}
+      <button disabled={busy} onClick={() => act({ op: "remove", peer })}>
+        {relation === "sent" ? "Cancelar" : "Rechazar"}
+      </button>
+    </>
+  );
+}
+
 export function People() {
-  const { data, act, go, busy } = useContext(context);
+  const { data } = useContext(context);
   return (
     <div className="ms-panel ms-people">
-      {(data.items as Person[]).map((person) => {
-        const { id: peer, relation: r } = person;
-        return (
-          <div key={peer} className="ms-row">
-            <Avatar person={person} />
-            <div className="ms-grow">
-              <b>{person.name}</b>
-              <small>
-                {
-                  {
-                    self: "Tú",
-                    none: "Miembro",
-                    sent: "Solicitud enviada",
-                    received: "Quiere ser tu amigo",
-                    friend: "Amigos",
-                  }[r]
-                }
-              </small>
-            </div>
-            <div className="ms-actions">
-              {r === "friend" && (
-                <button
-                  className="ms-primary"
-                  onClick={() => go({ view: "dm", peer })}
-                >
-                  <MessagesSquare size={16} />
-                  Mensaje
-                </button>
-              )}
-              {r === "none" && (
-                <button
-                  className="ms-soft"
-                  disabled={busy}
-                  onClick={() => act({ op: "request", peer })}
-                >
-                  <UserPlus size={16} />
-                  Agregar
-                </button>
-              )}
-              {r === "received" && (
-                <button
-                  className="ms-primary"
-                  disabled={busy}
-                  onClick={() => act({ op: "accept", peer })}
-                >
-                  <Check size={16} />
-                  Aceptar
-                </button>
-              )}
-              {r === "friend" ? (
-                <Remove peer={peer} />
-              ) : (
-                r !== "none" && (
-                  <button
-                    disabled={busy}
-                    onClick={() => act({ op: "remove", peer })}
-                  >
-                    {r === "sent" ? "Cancelar" : "Rechazar"}
-                  </button>
-                )
-              )}
-            </div>
+      {(data.items as Person[]).map((person) => (
+        <div key={person.id} className="ms-row">
+          <Author person={person}>
+            <small>{relationship[person.relation]}</small>
+          </Author>
+          <div className="ms-actions">
+            <FriendActions person={person} />
           </div>
-        );
-      })}
+        </div>
+      ))}
     </div>
   );
 }
@@ -757,15 +787,19 @@ export function Chat({ query }: { query: Query }) {
   return (
     <section className="ms-panel ms-chat">
       <div className="ms-byline">
-        {peer ? <Avatar person={peer} /> : <TopicIcon slug={query.topic!} />}
-        <div>
-          <h3>{peer ? peer.name : rooms[query.topic as Room][0]}</h3>
-          <small>
-            {peer
-              ? "Conversación privada entre amigos"
-              : "Sala pública · Cualquier persona puede leerla"}
-          </small>
-        </div>
+        {peer ? (
+          <Author person={peer}>
+            <small>Conversación privada entre amigos</small>
+          </Author>
+        ) : (
+          <>
+            <TopicIcon slug={query.topic!} />
+            <div>
+              <h3>{rooms[query.topic as Room][0]}</h3>
+              <small>Sala pública · Cualquier persona puede leerla</small>
+            </div>
+          </>
+        )}
       </div>
       <div
         className="ms-scroll"

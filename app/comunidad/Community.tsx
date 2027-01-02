@@ -18,6 +18,7 @@ import {
   MessageCircle,
   Plus,
   Search,
+  UserRound,
   Users,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import {
   forums,
   pageSize as sizeFor,
   parseView,
+  profileQuery,
   url,
   type Query,
   type Data,
@@ -37,6 +39,7 @@ import {
 } from "./model";
 import { AccessDialog, accessUrl, type Access } from "./access";
 import { CommunityPhoto } from "./landscape";
+import MemberProfile from "./MemberProfile";
 import {
   Stamp,
   Avatar,
@@ -71,6 +74,7 @@ export default function Community({
   const [intent, setIntent] = useState(initialIntent);
   const positions = useRef(new Map<string, number>());
   const cover = useRef<HTMLElement>(null);
+  const searchToggle = useRef<HTMLButtonElement>(null);
   const restore = useRef<number | "profile" | "sections" | undefined>(
     undefined,
   );
@@ -79,16 +83,18 @@ export default function Community({
     reading = useRef(false);
   const { view, topic, offset = 0, filter } = query;
   const isFeed = view === "feed",
+    isProfile = view === "profile",
     isPeople = view === "members" || view === "friends",
     isChat = view === "chat" || view === "dm";
   const landing = isFeed && !topic && !filter && !query.q;
+  const hasSession = !!(data?.verified || data?.pending || data?.restricted);
+  const searchInHeader = hasSession && landing;
   const pageSize = sizeFor(view);
   const login = accessUrl(
     { query, intent },
     data?.pending ? "verify" : "login",
   );
   const register = accessUrl({ query, intent }, "register");
-  const loginLabel = data?.pending ? "Verificar sesión" : "Iniciar sesión";
 
   const load = useCallback(
     async (
@@ -153,14 +159,13 @@ export default function Community({
   );
   useLayoutEffect(() => {
     if (loading || restore.current === undefined) return;
-    // Al cambiar de sección, deja sus pestañas visibles sin repetir la portada.
+    // Al cambiar de sección, muestra el contenido sin repetir la portada.
     if (restore.current === "profile") {
       document.getElementById("ms-continue")?.focus();
     } else {
       const top =
         restore.current === "sections"
-          ? window.scrollY +
-            (cover.current?.getBoundingClientRect().bottom ?? 0)
+          ? (cover.current?.offsetHeight ?? 0)
           : restore.current;
       window.scrollTo({ top, behavior: "instant" });
     }
@@ -303,6 +308,7 @@ export default function Community({
           dm: "Mensaje privado",
           friends: "Amigos",
           members: "Personas",
+          profile: "Perfil",
           thread: "Conversación",
         }[view];
   const backTo: Query =
@@ -318,44 +324,89 @@ export default function Community({
   function toggleComposer() {
     if (participate("post")) setCompose(!compose);
   }
+  function back() {
+    if (history.state?.fromCommunity) history.back();
+    else go(backTo);
+  }
+  const searchButton = (
+    <button
+      ref={searchToggle}
+      aria-label={search ? "Cerrar búsqueda" : "Buscar"}
+      aria-expanded={search}
+      className="ms-round"
+      onClick={() => setSearch(!search)}
+    >
+      {search ? <X size={20} /> : <Search size={20} />}
+      <span>{search ? "Cerrar" : "Buscar"}</span>
+    </button>
+  );
+  const searchForm = (
+    <form
+      key={url(query)}
+      className="ms-search"
+      role="search"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        const q = String(new FormData(ev.currentTarget).get("q")).trim();
+        if (searchInHeader && !q) return;
+        go({ ...query, offset: 0, q });
+      }}
+      onKeyDown={(ev) => {
+        if (ev.key === "Escape" && search) {
+          setSearch(false);
+          searchToggle.current?.focus();
+        }
+      }}
+    >
+      {searchInHeader && (
+        <button aria-label="Buscar publicaciones"><Search size={18} /></button>
+      )}
+      <input
+        key={search ? "open" : "default"}
+        autoFocus={search}
+        aria-label="Buscar en comunidad"
+        name="q"
+        enterKeyHint="search"
+        defaultValue={query.q}
+        maxLength={80}
+        placeholder={isPeople ? "Nombre de la cuenta" : "Buscar publicaciones…"}
+      />
+      {!searchInHeader && <button className="ms-soft">Buscar</button>}
+      {query.q && (
+        <button
+          type="button"
+          aria-label="Limpiar búsqueda"
+          onClick={() => go({ ...query, offset: 0, q: undefined })}
+        >
+          <X size={17} />
+        </button>
+      )}
+    </form>
+  );
+  const publishButton = isFeed && !data?.restricted && !filter && (
+    <button
+      className="ms-primary"
+      aria-label="Publicar"
+      aria-expanded={compose && !!data?.me}
+      onClick={toggleComposer}
+    >
+      <Plus size={17} />
+      <span>Publicar</span>
+    </button>
+  );
   const heading = data && (
     <div className="ms-row ms-heading">
       <div className="ms-actions">
         {!landing && (
-          <button
-            className="ms-back"
-            aria-label="Volver"
-            onClick={() =>
-              history.state?.fromCommunity ? history.back() : go(backTo)
-            }
-          >
+          <button className="ms-back" aria-label="Volver" onClick={back}>
             <ArrowLeft size={19} />
           </button>
         )}
         <h2>{title}</h2>
       </div>
       <div className="ms-actions">
-        {(isFeed || isPeople) && !query.q && (
-          <button
-            aria-label={search ? "Cerrar búsqueda" : "Buscar"}
-            aria-expanded={search}
-            className="ms-round"
-            onClick={() => setSearch(!search)}
-          >
-            {search ? <X size={18} /> : <Search size={18} />}
-            <span>{search ? "Cerrar" : "Buscar"}</span>
-          </button>
-        )}
-        {isFeed && !data.restricted && !filter && (
-          <button
-            className="ms-primary"
-            aria-expanded={compose && !!data.me}
-            onClick={toggleComposer}
-          >
-            <Plus size={17} />
-            Publicar
-          </button>
-        )}
+        {(isFeed || isPeople) && !query.q && searchButton}
+        {publishButton}
         {isPeople && data.verified && (
           <button
             className="ms-soft"
@@ -371,89 +422,113 @@ export default function Community({
       </div>
     </div>
   );
-  return (
-    <div className="msc">
-      <section
-        ref={cover}
-        className={landing ? "ms-hero" : "ms-hero ms-compact"}
-      >
-        <div className="ms-photo-frame">
-          <CommunityPhoto />
+  const hero = data && !hasSession && !isProfile && (
+    <section ref={cover} className={landing ? "ms-hero" : "ms-hero ms-compact"}>
+      <div className="ms-photo-frame">
+        <CommunityPhoto />
+      </div>
+      <div className="ms-wrap">
+        <div>
+          {landing && <span className="ms-eyebrow">Monte Sion Atzompa</span>}
+          <h1>Comunidad</h1>
+          {landing && (
+            <p>Comparte tu fe, haz preguntas y encuentra con quién orar.</p>
+          )}
         </div>
-        <div className="ms-wrap">
-          <div>
-            {landing && <span className="ms-eyebrow">Monte Sion Atzompa</span>}
-            <h1>Comunidad</h1>
-            {landing && (
-              <p>Comparte tu fe, haz preguntas y encuentra con quién orar.</p>
-            )}
-          </div>
-          <div className="ms-account">
-            {data?.restricted ? (
-              <span>Solo lectura</span>
-            ) : data?.verified ? (
-              <a className="ms-identity" href="/perfil">
-                {data.me && <Avatar person={data.me} />}
-                {data.accountName ?? "Mi perfil"}
-              </a>
-            ) : (
-              <>
-                {!data?.pending && (
-                  <a className="ms-primary" href={register}>
-                    Crear cuenta <ArrowRight size={17} />
+        <div className="ms-account">
+          <a className="ms-primary" href={register}>
+            Crear cuenta <ArrowRight size={17} />
+          </a>
+          <a className="ms-login" href={login}>Iniciar sesión</a>
+        </div>
+      </div>
+    </section>
+  );
+  return (
+    <main className={isProfile ? "msc ms-member-page" : "msc"}>
+      {hero}
+      <nav className="ms-nav" aria-label="Comunidad">
+        {nav(
+          "Muro",
+          <LayoutGrid />,
+          home,
+          (isFeed && !topic && !filter) || view === "thread",
+        )}
+        {nav(
+          "Foros",
+          <MessagesSquare />,
+          { view: "forums" },
+          view === "forums" || (isFeed && !!topic),
+        )}
+        {nav(
+          "Chats",
+          <MessageCircle />,
+          { view: "rooms" },
+          view === "rooms" || isChat,
+        )}
+        {!data?.restricted &&
+          nav(
+            "Amigos",
+            <Users />,
+            { view: "friends" },
+            isPeople,
+            data?.requests,
+          )}
+        {!data?.restricted &&
+          nav(
+            "Guardados",
+            <Bookmark />,
+            { view: "feed", filter: "saved" },
+            !!filter,
+          )}
+      </nav>
+      {data && hasSession && !isProfile ? (
+        <header className="ms-header ms-session">
+          <div className="ms-wrap" data-search={landing && search}>
+            <h1>
+              <button
+                aria-label="Comunidad, ir al muro"
+                onClick={() => landing && !offset ? window.scrollTo(0, 0) : go(home)}
+              >
+                <Avatar person={null} />
+                Comunidad
+              </button>
+            </h1>
+            {landing && searchForm}
+            <div className="ms-actions">
+              {landing && searchButton}
+              {landing && data.verified && publishButton}
+              <div className="ms-account">
+                {data.restricted ? (
+                  <span>Solo lectura</span>
+                ) : data.pending ? (
+                  <a className="ms-verify" href={login}>Verificar sesión</a>
+                ) : data.me ? (
+                  <button
+                    className="ms-identity"
+                    aria-label={`Mi perfil de comunidad · ${data.me.name}`}
+                    onClick={() => go(profileQuery(data.me))}
+                  >
+                    <Avatar person={data.me} />
+                    <span><b>{data.me.name}</b><small>Mi perfil</small></span>
+                    <ChevronRight size={16} />
+                  </button>
+                ) : (
+                  <a className="ms-identity" href="/perfil" aria-label="Mi cuenta">
+                    <span className="ms-avatar"><UserRound size={20} /></span>
+                    <span><b>{data.accountName ?? "Mi cuenta"}</b><small>Configurar perfil</small></span>
+                    <ChevronRight size={16} />
                   </a>
                 )}
-                <a
-                  className={data?.pending ? "ms-primary" : "ms-login"}
-                  href={login}
-                >
-                  {loginLabel}
-                </a>
-              </>
-            )}
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
-      <header className="ms-header">
-        <div className="ms-wrap">
-          <nav aria-label="Comunidad">
-            {nav(
-              "Muro",
-              <LayoutGrid />,
-              home,
-              (isFeed && !topic && !filter) || view === "thread",
-            )}
-            {nav(
-              "Foros",
-              <MessagesSquare />,
-              { view: "forums" },
-              view === "forums" || (isFeed && !!topic),
-            )}
-            {nav(
-              "Chats",
-              <MessageCircle />,
-              { view: "rooms" },
-              view === "rooms" || isChat,
-            )}
-            {!data?.restricted &&
-              nav(
-                "Amigos",
-                <Users />,
-                { view: "friends" },
-                isPeople,
-                data?.requests,
-              )}
-            {!data?.restricted &&
-              nav(
-                "Guardados",
-                <Bookmark />,
-                { view: "feed", filter: "saved" },
-                !!filter,
-              )}
-          </nav>
-          {landing && heading}
-        </div>
-      </header>
+        </header>
+      ) : landing && heading && (
+        <header className="ms-header">
+          <div className="ms-wrap">{heading}</div>
+        </header>
+      )}
       {loading && (
         <div className="ms-progress" role="status" aria-label="Cargando…" />
       )}
@@ -512,8 +587,12 @@ export default function Community({
                   </>
                 ) : (
                   <>
-                    <p className="ms-grow">Completa tu nombre en Mi perfil para participar.</p>
-                    <a id="ms-continue" className="ms-primary" href="/perfil">Mi perfil</a>
+                    <p className="ms-grow">
+                      Completa tu nombre en Mi perfil para participar.
+                    </p>
+                    <a id="ms-continue" className="ms-primary" href="/perfil">
+                      Mi perfil
+                    </a>
                   </>
                 )}
               </section>
@@ -523,46 +602,8 @@ export default function Community({
               className={"ms-layout" + (!isFeed ? " ms-single" : "")}
             >
               <section className="ms-column">
-                {!landing && heading}
-                {(search || query.q) && (
-                  <form
-                    key={url(query)}
-                    className="ms-search"
-                    onSubmit={(ev) => {
-                      ev.preventDefault();
-                      go({
-                        ...query,
-                        offset: 0,
-                        q: String(
-                          new FormData(ev.currentTarget).get("q"),
-                        ).trim(),
-                      });
-                    }}
-                  >
-                    <input
-                      autoFocus={search}
-                      aria-label="Buscar en comunidad"
-                      name="q"
-                      defaultValue={query.q}
-                      maxLength={80}
-                      placeholder={
-                        isPeople ? "Nombre de la cuenta" : "Buscar publicaciones…"
-                      }
-                    />
-                    <button className="ms-soft">Buscar</button>
-                    {query.q && (
-                      <button
-                        type="button"
-                        aria-label="Limpiar búsqueda"
-                        onClick={() =>
-                          go({ ...query, offset: 0, q: undefined })
-                        }
-                      >
-                        <X size={17} />
-                      </button>
-                    )}
-                  </form>
-                )}
+                {!landing && !isProfile && heading}
+                {!searchInHeader && (search || query.q) && searchForm}
                 {compose && data.me && isFeed && !filter && (
                   <div className="ms-panel">
                     <Editor
@@ -592,6 +633,15 @@ export default function Community({
                   </div>
                 ) : (
                   <>
+                    {isProfile && (
+                      <MemberProfile
+                        key={query.peer}
+                        query={query}
+                        back={back}
+                        compose={compose}
+                        toggleComposer={toggleComposer}
+                      />
+                    )}
                     {isFeed &&
                       (data.items as Entry[]).map((e) => (
                         <Card key={e.id} entry={e} />
@@ -670,32 +720,33 @@ export default function Community({
                                 : "Todavía no hay otros miembros."}
                         </div>
                       )}
-                    {(data.more || offset > 0) && (
-                      <div className="ms-row">
-                        <button
-                          className="ms-soft"
-                          disabled={!offset}
-                          onClick={() =>
-                            go({
-                              ...query,
-                              offset: Math.max(0, offset - pageSize),
-                            })
-                          }
-                        >
-                          ← {isChat ? "Más recientes" : "Anterior"}
-                        </button>
-                        <small>Página {offset / pageSize + 1}</small>
-                        <button
-                          className="ms-soft"
-                          disabled={!data.more}
-                          onClick={() =>
-                            go({ ...query, offset: offset + pageSize })
-                          }
-                        >
-                          {isChat ? "Anteriores" : "Siguiente"} →
-                        </button>
-                      </div>
-                    )}
+                    {(data.more || offset > 0) &&
+                      (!isProfile || data.profile) && (
+                        <div className="ms-row">
+                          <button
+                            className="ms-soft"
+                            disabled={!offset}
+                            onClick={() =>
+                              go({
+                                ...query,
+                                offset: Math.max(0, offset - pageSize),
+                              })
+                            }
+                          >
+                            ← {isChat ? "Más recientes" : "Anterior"}
+                          </button>
+                          <small>Página {offset / pageSize + 1}</small>
+                          <button
+                            className="ms-soft"
+                            disabled={!data.more}
+                            onClick={() =>
+                              go({ ...query, offset: offset + pageSize })
+                            }
+                          >
+                            {isChat ? "Anteriores" : "Siguiente"} →
+                          </button>
+                        </div>
+                      )}
                   </>
                 )}
               </section>
@@ -758,7 +809,7 @@ export default function Community({
           {toast}
         </div>
       )}
-    </div>
+    </main>
   );
 }
 

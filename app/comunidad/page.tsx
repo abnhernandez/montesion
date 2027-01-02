@@ -33,11 +33,11 @@ export default function Page(props: Props) {
   return (
     <Suspense
       fallback={
-        <div className="msc">
+        <main className="msc">
           <div className="ms-state" role="status">
             Cargando comunidad…
           </div>
-        </div>
+        </main>
       }
     >
       <Content {...props} />

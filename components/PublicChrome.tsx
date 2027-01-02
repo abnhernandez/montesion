@@ -22,11 +22,12 @@ export default function PublicChrome({
     pathname.startsWith("/admin/");
   const isAuth = pathname === "/login" || pathname.startsWith("/login/");
   const isSchool = pathname.startsWith("/iglesias/");
-  const isModeration = pathname === "/comunidad/moderacion";
+  const isCommunity =
+    pathname === "/comunidad" || pathname.startsWith("/comunidad/");
   const requiresDevice = pathname === "/camp/acceso" ||
     pathname === "/velada/asistencias" || pathname.startsWith("/camp/ticket/");
 
-  if (isAdmin || isAuth || isSchool || isModeration) {
+  if (isAdmin || isAuth || isSchool || isCommunity) {
     return <>{children}</>;
   }
 
